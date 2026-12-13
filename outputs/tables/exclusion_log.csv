@@ -1,0 +1,7 @@
+reason,count
+pre_regular_session,3092
+after_regular_session,888
+missing_price,4
+missing_or_zero_volume,4
+missing_exchange,4
+invalid_embedded_quote,153

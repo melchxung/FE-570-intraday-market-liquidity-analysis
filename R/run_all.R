@@ -1,0 +1,12 @@
+source("R/01_inspect_data.R")
+source("R/02_clean_taq.R")
+source("R/03_liquidity_measures.R")
+source("R/04_exchange_analysis.R")
+source("R/05_intraday_analysis.R")
+source("R/06_trade_size_analysis.R")
+source("R/07_roll_model.R")
+source("R/08_subsampled_spreads.R")
+source("R/09_volatility_analysis.R")
+source("R/10_make_figures.R")
+
+capture.output(sessionInfo(), file = "outputs/tables/session_info.txt")

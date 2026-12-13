@@ -1,0 +1,122 @@
+---
+title: "Intraday Liquidity Measures from Market Microstructure Data: JPM, October 15, 2025"
+output:
+  html_document:
+    toc: true
+    toc_float: true
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo=FALSE, message=FALSE, warning=FALSE)
+library(data.table)
+event_counts <- fread("../outputs/tables/event_type_counts.csv")
+timestamp_summary <- fread("../outputs/tables/timestamp_summary.csv")
+exclusions <- fread("../outputs/tables/exclusion_log.csv")
+overall <- fread("../outputs/tables/overall_liquidity.csv")
+exchange_counts <- fread("../outputs/tables/exchange_counts.csv")
+exchange_liq <- fread("../outputs/tables/exchange_liquidity.csv")
+intraday <- fread("../outputs/tables/intraday_liquidity.csv")
+size <- fread("../outputs/tables/trade_size_liquidity.csv")
+roll <- fread("../outputs/tables/roll_estimates.csv")
+horizon <- fread("../outputs/tables/realized_spread_by_horizon.csv")
+subsampled <- fread("../outputs/tables/subsampled_spreads.csv")
+clean <- readRDS("../outputs/processed/cleaned_taq.rds")
+```
+
+# 1. The microstructure dataset
+
+The supplied CSV is a raw event export for JPM on October 15, 2025. It contains separate Trade, Quote, Market-Condition, and Correction events, not a pre-matched TAQ object. The source contains `r sum(event_counts$N)` rows: `r event_counts[Type=="Trade",N]` trades, `r event_counts[Type=="Quote",N]` quotes, `r event_counts[Type=="Mkt. Condition",N]` market-condition records, and `r event_counts[Type=="Correction",N]` corrections. Timestamp strings run from `r timestamp_summary$first` through `r timestamp_summary$last` Eastern Time.
+
+The primary sample uses regular-session trades from 09:30:00 inclusive to 16:00:00 exclusive. `r nrow(clean$matched)` trades remain eligible. Exclusions are recorded in `exclusion_log.csv`.
+
+```{r}
+knitr::kable(exchange_counts, digits=2, caption="Trade count and percentage by exchange")
+knitr::kable(exclusions, caption="Exclusion counts")
+```
+
+# 2. Liquidity analysis
+
+This report calculates quoted spread, effective spread, five-minute realized spread, price impact, exchange comparisons, intraday spreads, trade-size spreads, Roll estimates, horizon sensitivity, and subsampled spreads. Trade direction is classified with a Lee-Ready midpoint rule because no verified trade-side field was supplied.
+
+# 3. Quoted spread and effective spread
+
+Quoted spread is the ask minus bid. Effective spread uses the full-spread convention:
+\[
+ES_i=2d_i(p_i-m_i)
+\]
+where \(d_i=+1\) for buyer-initiated, \(-1\) for seller-initiated, and \(m_i=(bid+ask)/2\).
+
+```{r}
+knitr::kable(overall, digits=c(0,0,4,4,4,4,4,4), caption="Overall liquidity summary")
+knitr::kable(exchange_liq, digits=4, caption="Liquidity statistics by exchange")
+```
+
+```{r, out.width="80%", fig.cap="Trade count by exchange"}
+knitr::include_graphics("../outputs/figures/exchange_trade_counts.png")
+```
+
+# 4. Realized spread
+
+The primary realized-spread horizon is five minutes. Future midpoints are the first valid separate-quote midpoint at or after trade time plus 300 seconds. Realized spread is `2*d*(trade price-future midpoint)`; price impact is effective spread minus realized spread. Midpoint trades without a direction are excluded from signed spread calculations.
+
+```{r}
+knitr::kable(horizon, digits=4, caption="Realized spread by post-trade horizon")
+```
+
+```{r, out.width="80%", fig.cap="Realized spread across horizons"}
+knitr::include_graphics("../outputs/figures/realized_spread_by_horizon.png")
+```
+
+# 5. Sub-sampled spreads
+
+Subsampling uses every kth matched trade. Lag zero is the full-frequency benchmark.
+
+```{r}
+knitr::kable(subsampled, digits=4, caption="Subsampled quoted and effective spreads")
+```
+
+```{r, out.width="80%", fig.cap="Subsampled mean quoted spread"}
+knitr::include_graphics("../outputs/figures/subsampled_quoted_spread.png")
+```
+
+# 6. Intraday liquidity
+
+The report uses the seven reference intervals. Each average is accompanied by an observation count.
+
+```{r}
+knitr::kable(intraday, digits=4, caption="Intraday liquidity by reference interval")
+```
+
+```{r, out.width="80%", fig.cap="Intraday effective spread"}
+knitr::include_graphics("../outputs/figures/intraday_effective_spread.png")
+```
+
+# 7. Exchange and trade-size comparisons
+
+Exchange differences are descriptive: exchange codes are retained because reliable venue-name mappings were not supplied.
+
+```{r, out.width="80%", fig.cap="Effective spread by exchange"}
+knitr::include_graphics("../outputs/figures/exchange_effective_spread.png")
+```
+
+Trade sizes are split into 1-100, 101-1,000, 1,001-10,000, and greater than 10,000 shares. Dollar cost is approximated as effective half-spread times shares.
+
+```{r}
+knitr::kable(size, digits=4, caption="Liquidity by trade-size category")
+```
+
+```{r, out.width="80%", fig.cap="Effective spread by trade-size category"}
+knitr::include_graphics("../outputs/figures/trade_size_effective_spread.png")
+```
+
+# 8. Roll model
+
+The Roll estimate is pooled across all eligible trades and reported only when the covariance of lagged trade-price changes is negative.
+
+```{r}
+knitr::kable(roll, digits=6, caption="Roll estimates")
+```
+
+# 9. Conclusions and discussion
+
+Results are empirical findings for JPM on October 15, 2025. They must not be compared directly with January 13, 2021 JPM values or interpreted as causal evidence. Limitations include single-security and single-day coverage, quote/trade timestamp alignment uncertainty, midpoint-classification error, venue composition, and the single-day 15-minute volatility sample.
