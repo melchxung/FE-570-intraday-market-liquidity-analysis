@@ -12,6 +12,8 @@ m <- m[!is.na(size_category)]
 size_summary <- m[, .(
   trade_count = .N,
   share_trades = .N / nrow(m),
+  valid_quoted_spreads = sum(is.finite(quoted_spread)),
+  valid_effective_spreads = sum(is.finite(effective_spread)),
   mean_trade_size = as.numeric(mean(SIZE, na.rm = TRUE)),
   median_trade_size = as.numeric(median(SIZE, na.rm = TRUE)),
   mean_quoted_dollar = mean(quoted_spread, na.rm = TRUE),
@@ -51,6 +53,8 @@ m[, size_quartile := factor(quartile, levels = 1:4,
 quantile_size_summary <- m[, .(
   trade_count = .N,
   share_trades = 100 * .N / nrow(m),
+  valid_quoted_spreads = sum(is.finite(quoted_spread)),
+  valid_effective_spreads = sum(is.finite(effective_spread)),
   min_size = min(SIZE),
   median_size = median(SIZE),
   max_size = max(SIZE),

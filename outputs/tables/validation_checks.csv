@@ -7,6 +7,8 @@ Source event times are nondecreasing,0,TRUE
 Every trade has a strictly preceding complete quote event,0,TRUE
 Selected quote is the latest complete prior event,0,TRUE
 Prior quote fields equal trade snapshots,0,TRUE
+Valid prevailing and future quotes have finite prices and midpoints,valid prevailing 183871 future quotes 89780,TRUE
+Quote validity rejects non-finite and crossed prices but permits locks,"finite locked quote accepted; NA, NaN, infinity, and crossed quotes rejected",TRUE
 "Crossed quotes are invalidated, not replaced by stale quotes",153,TRUE
 Crossed-quote trades have a distinct unclassified label,153,TRUE
 Quoted spread and midpoint identities,OFR-BID; (BID+OFR)/2,TRUE
@@ -21,6 +23,9 @@ Five-minute primary trades are strictly before 15:55,165858,TRUE
 Five-minute estimates reconcile to their stated samples,primary -0.0216144061126157 all available -0.0150928933763348,TRUE
 "Primary five-minute ES, RS, and PI use the same observations",n 165821 ES 0.113113101259792 RS -0.0216144061126157 PI 0.134727507372408,TRUE
 Trade-size cost is labeled as a per-trade mean,mean_estimated_cost_per_trade,TRUE
+Trade-size and exchange tables report valid spread denominators,quoted and effective counts independently recomputed,TRUE
+Trade-size quartile tables report valid spread denominators,"valid effective spreads 45995, 45987, 45978, 45911",TRUE
 Pooled Roll uses sample covariance of adjacent eligible price changes,reported -0.00292471875948969 recalculated -0.00292471875948969,TRUE
 Roll table reports intraday groups and undefined exchange estimates,7 intraday groups; 7 nonnegative exchange covariances,TRUE
 Exact horizon ties select the first same-time quote event,selected source sequence 20 from two quote events at the exact target,TRUE
+Future matching skips non-finite quote states,selected source sequence 21,TRUE

@@ -8,7 +8,8 @@ fwrite(exchange_counts, "outputs/tables/exchange_counts.csv")
 
 exchange_liq <- m[, .(
   trades = .N,
-  valid_quotes = sum(!is.na(quoted_spread)),
+  valid_quotes = sum(is.finite(quoted_spread)),
+  valid_effective_spreads = sum(is.finite(effective_spread)),
   mean_quoted_dollar = mean(quoted_spread, na.rm = TRUE),
   median_quoted_dollar = median(quoted_spread, na.rm = TRUE),
   sd_quoted_dollar = sd(quoted_spread, na.rm = TRUE),

@@ -91,6 +91,23 @@ record_check("Selected quote is the latest complete prior event",
 record_check("Prior quote fields equal trade snapshots",
              sum(m$BID != m$bid_snapshot | m$OFR != m$ask_snapshot, na.rm = TRUE),
              all(m$BID == m$bid_snapshot & m$OFR == m$ask_snapshot))
+record_check(
+  "Valid prevailing and future quotes have finite prices and midpoints",
+  paste("valid prevailing", sum(m$quote_valid), "future quotes", nrow(quotes)),
+  all(is_valid_quote(m$BID[m$quote_valid], m$OFR[m$quote_valid])) &&
+    all(is.finite(m$MIDQUOTE[m$quote_valid])) &&
+    all(is_valid_quote(quotes$BID, quotes$OFR)) &&
+    all(is.finite(quotes$MIDQUOTE))
+)
+record_check(
+  "Quote validity rejects non-finite and crossed prices but permits locks",
+  "finite locked quote accepted; NA, NaN, infinity, and crossed quotes rejected",
+  identical(
+    is_valid_quote(c(10, 10, NA_real_, NaN, Inf, 10, -Inf, 11, 1e308),
+                   c(10, 11, 11, 11, 11, Inf, 11, 10, 1e308)),
+    c(TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE)
+  )
+)
 record_check("Crossed quotes are invalidated, not replaced by stale quotes",
              sum(!m$quote_valid),
              sum(!m$quote_valid) == 153L &&
@@ -232,6 +249,45 @@ record_check("Trade-size cost is labeled as a per-trade mean",
                      cost_comparison$cost_observations.y) &&
                all(abs(cost_comparison$mean_estimated_cost_per_trade -
                          cost_comparison$recalculated_mean) < 1e-10))
+size_valid_counts <- cost_sample[, .(
+  quoted_count = sum(is.finite(quoted_spread)),
+  effective_count = sum(is.finite(effective_spread))
+), by = size_category]
+size_valid_comparison <- merge(cost_table, size_valid_counts, by = "size_category")
+exchange_valid_counts <- m[, .(
+  quoted_count = sum(is.finite(quoted_spread)),
+  effective_count = sum(is.finite(effective_spread))
+), by = EX]
+exchange_valid_comparison <- merge(
+  fread("outputs/tables/exchange_liquidity.csv"), exchange_valid_counts, by = "EX"
+)
+record_check(
+  "Trade-size and exchange tables report valid spread denominators",
+  "quoted and effective counts independently recomputed",
+  nrow(size_valid_comparison) == nrow(size_valid_counts) &&
+    all(size_valid_comparison$valid_quoted_spreads == size_valid_comparison$quoted_count) &&
+    all(size_valid_comparison$valid_effective_spreads == size_valid_comparison$effective_count) &&
+    nrow(exchange_valid_comparison) == nrow(exchange_valid_counts) &&
+    all(exchange_valid_comparison$valid_quotes == exchange_valid_comparison$quoted_count) &&
+    all(exchange_valid_comparison$valid_effective_spreads ==
+          exchange_valid_comparison$effective_count)
+)
+size_order <- order(m$SIZE, m$source_seq)
+quartile <- integer(nrow(m))
+quartile[size_order] <- pmin(4L, ceiling(seq_len(nrow(m)) * 4 / nrow(m)))
+quartile_counts <- m[, .(
+  valid_quoted_spreads = sum(is.finite(quoted_spread)),
+  valid_effective_spreads = sum(is.finite(effective_spread))
+), by = .(quartile = quartile)][order(quartile)]
+quartile_table <- fread("outputs/tables/trade_size_quartile_sensitivity.csv")
+record_check(
+  "Trade-size quartile tables report valid spread denominators",
+  paste("valid effective spreads", paste(quartile_counts$valid_effective_spreads,
+                                          collapse = ", ")),
+  all(quartile_table$valid_quoted_spreads == quartile_counts$valid_quoted_spreads) &&
+    all(quartile_table$valid_effective_spreads ==
+          quartile_counts$valid_effective_spreads)
+)
 
 roll_table <- fread("outputs/tables/roll_estimates.csv")
 pooled_roll <- roll_table[grouping == "pooled"]
@@ -279,6 +335,20 @@ record_check("Exact horizon ties select the first same-time quote event",
              paste("selected source sequence", synthetic$future_quote_seq,
                    "from two quote events at the exact target"),
              identical(synthetic$future_quote_seq, 20L))
+synthetic_nonfinite <- copy(synthetic_quotes)
+synthetic_nonfinite[, `:=`(BID = c(9, Inf, 10), OFR = c(9, Inf, 12))]
+synthetic_nonfinite[, MIDQUOTE := (BID + OFR) / 2]
+synthetic_future <- asof_future_quotes(
+  synthetic_trades,
+  synthetic_nonfinite[is_valid_quote(BID, OFR)],
+  100
+)
+record_check(
+  "Future matching skips non-finite quote states",
+  paste("selected source sequence", synthetic_future$future_quote_seq),
+  identical(synthetic_future$future_quote_seq, 21L) &&
+    identical(synthetic_future$future_midpoint, 11)
+)
 
 fwrite(checks, "outputs/tables/validation_checks.csv")
 if (!all(checks$passed)) {

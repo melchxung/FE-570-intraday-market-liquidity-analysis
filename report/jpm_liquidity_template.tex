@@ -49,7 +49,7 @@
   \vspace{0.6cm}
   {\large Final Project Report\par}
   \vspace{0.4cm}
-  {\large Intraday Market Liquidity: JPM, October 15, 2025\par}
+  {\large Intraday Market Liquidity: JPM, October 15th, 2025\par}
   \vfill
   \includegraphics[width=0.35\textwidth]{stevens_logo.png}\par
   \vfill
@@ -129,14 +129,15 @@ subsets of the eligible sample, not additional raw-trade dispositions.
 
 For each eligible trade, the prevailing quote is the latest complete
 two-sided Quote event strictly before the trade in the original event
-sequence. Source order resolves equal timestamps. A crossed quote remains
-the selected state but is invalid for spread measurement; an older quote is
-not substituted. Locked quotes are retained. The selection yields 153
+sequence. Source order resolves equal timestamps. A crossed or non-finite
+selected quote is invalid for spread measurement; an older quote is not
+substituted. Valid bid and ask prices must be finite, positive, and
+non-crossed, with a finite midpoint. Locked quotes are retained. The selection yields 153
 trades with crossed prevailing quotes and 122 with locked quotes.
 \blankline
 
-All 184,024 eligible trades have a prior complete quote, and their matched
-bid and ask agree exactly with their trade-attached quote snapshots. The
+All 184,024 eligible trades have a prior complete quote, and their finite
+matched bid and ask agree exactly with their trade-attached quote snapshots. The
 median quote age is 0.0250 seconds and the 99th percentile is 5.4925 seconds.
 This confirms agreement with the feed's own snapshot, not that the quote is
 the national best bid and offer (NBBO). The supplied fields do not verify
@@ -199,13 +200,13 @@ close.
   \centering
   \caption{Primary five-minute decomposition on the same 165,821 trades}
   \label{tab:decomposition}
-  \begin{tabular}{lr}
+  \begin{tabular}{lrr}
     \toprule
-    Mean measure & USD per share \\
+    Mean measure & Valid observations & USD per share \\
     \midrule
-    Effective spread & 0.1131 \\
-    Realized spread & $-0.0216$ \\
-    Price impact & 0.1347 \\
+    Effective spread & 165,821 & 0.1131 \\
+    Realized spread & 165,821 & $-0.0216$ \\
+    Price impact & 165,821 & 0.1347 \\
     \bottomrule
   \end{tabular}
 \end{table}
@@ -237,19 +238,19 @@ differ in elapsed quote delays and exposure to the close.
 
 \begin{table}
   \centering
-  \caption{Intraday mean quoted and effective spreads}
+  \caption{Intraday mean quoted and effective spreads. Valid counts apply to both spread means.}
   \label{tab:intraday}
-  \begin{tabular}{lrrr}
+  \begin{tabular}{lrrrr}
     \toprule
-    Interval (ET) & Eligible trades & Quoted (\$) & Effective (\$) \\
+    Interval (ET) & Eligible & Valid & Quoted (\$) & Effective (\$) \\
     \midrule
-    09:30--10:30 & 47,721 & 0.2775 & 0.1889 \\
-    10:30--11:30 & 26,281 & 0.1956 & 0.0990 \\
-    11:30--12:30 & 21,160 & 0.1747 & 0.0886 \\
-    12:30--13:30 & 16,291 & 0.1734 & 0.0930 \\
-    13:30--14:30 & 21,424 & 0.1519 & 0.0796 \\
-    14:30--15:30 & 18,615 & 0.1263 & 0.0702 \\
-    15:30--16:00 & 32,532 & 0.0820 & 0.0428 \\
+    09:30--10:30 & 47,721 & 47,684 & 0.2775 & 0.1889 \\
+    10:30--11:30 & 26,281 & 26,281 & 0.1956 & 0.0990 \\
+    11:30--12:30 & 21,160 & 21,160 & 0.1747 & 0.0886 \\
+    12:30--13:30 & 16,291 & 16,291 & 0.1734 & 0.0930 \\
+    13:30--14:30 & 21,424 & 21,424 & 0.1519 & 0.0796 \\
+    14:30--15:30 & 18,615 & 18,615 & 0.1263 & 0.0702 \\
+    15:30--16:00 & 32,532 & 32,416 & 0.0820 & 0.0428 \\
     \bottomrule
   \end{tabular}
 \end{table}
@@ -282,16 +283,16 @@ group or the complete economic cost of execution.
 
 \begin{table}
   \centering
-  \caption{Fixed trade-size groups and mean cost per valid trade}
+  \caption{Fixed trade-size groups. Valid counts apply to effective spread and mean cost.}
   \label{tab:fixed-size}
-  \begin{tabular}{lrrr}
+  \begin{tabular}{lrrrr}
     \toprule
-    Shares & Eligible trades & Effective (\$) & Mean cost (\$) \\
+    Shares & Eligible & Valid & Effective (\$) & Mean cost (\$) \\
     \midrule
-    1--100 & 174,635 & 0.1063 & 1.27 \\
-    101--1,000 & 9,061 & 0.0896 & 11.78 \\
-    1,001--10,000 & 324 & 0.1250 & 133.39 \\
-    More than 10,000 & 4 & 0.8650 & 82,279.81 \\
+    1--100 & 174,635 & 174,514 & 0.1063 & 1.27 \\
+    101--1,000 & 9,061 & 9,032 & 0.0896 & 11.78 \\
+    1,001--10,000 & 324 & 321 & 0.1250 & 133.39 \\
+    More than 10,000 & 4 & 4 & 0.8650 & 82,279.81 \\
     \bottomrule
   \end{tabular}
 \end{table}
@@ -304,14 +305,14 @@ a more balanced sensitivity:
   \centering
   \caption{Equal-count trade-size quartiles}
   \label{tab:quartiles}
-  \begin{tabular}{lrr}
+  \begin{tabular}{lrrr}
     \toprule
-    Quartile & Eligible trades & Mean effective spread (\$) \\
+    Quartile & Eligible & Valid & Mean effective spread (\$) \\
     \midrule
-    Q1: smallest & 46,006 & 0.1692 \\
-    Q2 & 46,006 & 0.0885 \\
-    Q3 & 46,006 & 0.0790 \\
-    Q4: largest & 46,006 & 0.0852 \\
+    Q1: smallest & 46,006 & 45,995 & 0.1692 \\
+    Q2 & 46,006 & 45,987 & 0.0885 \\
+    Q3 & 46,006 & 45,978 & 0.0790 \\
+    Q4: largest & 46,006 & 45,911 & 0.0852 \\
     \bottomrule
   \end{tabular}
 \end{table}
@@ -327,15 +328,15 @@ exchange names. ADF represents 42.57\% of eligible trades.
 
 \begin{table}
   \centering
-  \caption{Selected unconditional exchange-code averages}
+  \caption{Selected unconditional exchange-code averages. Valid counts apply to both spread means.}
   \label{tab:exchange}
-  \begin{tabular}{lrrr}
+  \begin{tabular}{lrrrr}
     \toprule
-    Code & Eligible trades & Quoted (\$) & Effective (\$) \\
+    Code & Eligible & Valid & Quoted (\$) & Effective (\$) \\
     \midrule
-    ADF & 78,330 & 0.2139 & 0.1309 \\
-    NYS & 29,127 & 0.1480 & 0.0936 \\
-    THM & 27,810 & 0.1541 & 0.0793 \\
+    ADF & 78,330 & 78,322 & 0.2139 & 0.1309 \\
+    NYS & 29,127 & 29,084 & 0.1480 & 0.0936 \\
+    THM & 27,810 & 27,788 & 0.1541 & 0.0793 \\
     \bottomrule
   \end{tabular}
 \end{table}
@@ -363,17 +364,17 @@ activity differently.
 
 \begin{table}
   \centering
-  \caption{Selected subsampling estimates}
+  \caption{Selected subsampling estimates. Valid counts apply to both spread means.}
   \label{tab:subsampling}
-  \begin{tabular}{lrrr}
+  \begin{tabular}{lrrrr}
     \toprule
-    Method & Sampled trades & Quoted (\$) & Effective (\$) \\
+    Method & Sampled & Valid & Quoted (\$) & Effective (\$) \\
     \midrule
-    Full frequency & 184,024 & 0.1803 & 0.1055 \\
-    Every 10th trade & 18,403 & 0.1802 & 0.1061 \\
-    First trade per minute & 390 & 0.1833 & 0.0848 \\
-    First trade per 5 minutes & 78 & 0.1942 & 0.0813 \\
-    First trade per 15 minutes & 26 & 0.2496 & 0.1302 \\
+    Full frequency & 184,024 & 183,871 & 0.1803 & 0.1055 \\
+    Every 10th trade & 18,403 & 18,387 & 0.1802 & 0.1061 \\
+    First trade per minute & 390 & 390 & 0.1833 & 0.0848 \\
+    First trade per 5 minutes & 78 & 78 & 0.1942 & 0.0813 \\
+    First trade per 15 minutes & 26 & 26 & 0.2496 & 0.1302 \\
     \bottomrule
   \end{tabular}
 \end{table}
@@ -391,27 +392,32 @@ covariance of adjacent transaction-price changes \parencite{roll_1984}:
   2\sqrt{-\widehat{\operatorname{Cov}}(\Delta P_t,\Delta P_{t-1})}.
   \label{eq:roll}
 \end{equation}
-Price changes are calculated from successive quote-valid trades in source
-order. Within an exchange or intraday group, changes use successive retained
-trades in that group. The covariance is the ordinary sample covariance of
-adjacent changes. A nonnegative covariance gives no real-valued classic
-estimate; seven exchange groups have this outcome.
+For each estimate, eligible quote-valid trades are first filtered to the
+relevant group and ordered by source sequence. Price changes are then
+computed between successive trades \emph{within that group}; trades from
+other exchanges can occur between successive trades in an exchange group.
+The pooled estimate instead uses successive quote-valid trades across all
+exchange codes. The ordinary sample covariance pairs adjacent within-group
+changes: for $n$ trades there are $n-2$ paired changes, provided at least
+four trades are available. These pairs can span irregular time gaps. A
+nonnegative covariance gives no real-valued classic estimate; seven exchange
+groups have this outcome.
 
 \begin{table}
   \centering
   \caption{Roll estimates by trading interval}
   \label{tab:roll}
-  \begin{tabular}{lrr}
+  \begin{tabular}{lrrr}
     \toprule
-    Interval (ET) & Quote-valid trades & Roll estimate (\$) \\
+    Interval (ET) & Valid trades & Change pairs & Roll (\$) \\
     \midrule
-    09:30--10:30 & 47,684 & 0.1424 \\
-    10:30--11:30 & 26,281 & 0.1137 \\
-    11:30--12:30 & 21,160 & 0.1000 \\
-    12:30--13:30 & 16,291 & 0.1130 \\
-    13:30--14:30 & 21,424 & 0.0869 \\
-    14:30--15:30 & 18,615 & 0.0927 \\
-    15:30--16:00 & 32,416 & 0.0563 \\
+    09:30--10:30 & 47,684 & 47,682 & 0.1424 \\
+    10:30--11:30 & 26,281 & 26,279 & 0.1137 \\
+    11:30--12:30 & 21,160 & 21,158 & 0.1000 \\
+    12:30--13:30 & 16,291 & 16,289 & 0.1130 \\
+    13:30--14:30 & 21,424 & 21,422 & 0.0869 \\
+    14:30--15:30 & 18,615 & 18,613 & 0.0927 \\
+    15:30--16:00 & 32,416 & 32,414 & 0.0563 \\
     \bottomrule
   \end{tabular}
 \end{table}
@@ -447,6 +453,8 @@ order-book depth. The calculations and audit tables are reproducible from
 the accompanying analysis pipeline. The numerical results in this
 standalone document are a snapshot of its current outputs.
 
+\newpage
+\printbibliography
 
 \newpage
 \appendix

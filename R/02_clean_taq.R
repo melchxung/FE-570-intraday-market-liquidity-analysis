@@ -57,14 +57,13 @@ eligible_trades <- regular_raw_trades[
 ]
 setorder(eligible_trades, source_seq)
 
-# Quote records are full two-sided states when both positive prices are present.
-# Preserve crossed and locked states here: a crossed state invalidates its trades
-# rather than silently falling back to an older quote.
+# Keep observed two-sided positive states for event-order matching, including
+# crossed and non-finite states, so they cannot be replaced by stale quotes.
 complete_quotes <- quotes[
   !is.na(BID) & !is.na(OFR) & BID > 0 & OFR > 0
 ]
 setorder(complete_quotes, source_seq)
-valid_future_quotes <- complete_quotes[BID <= OFR]
+valid_future_quotes <- complete_quotes[is_valid_quote(BID, OFR)]
 setorder(valid_future_quotes, event_time_num, source_seq)
 
 # Event sequence, not timestamp alone, determines which equal-time quote precedes a trade.
@@ -82,14 +81,13 @@ matched[, OFRSIZ := fifelse(has_prior, complete_quotes$OFRSIZ[safe_prior], NA_re
 matched[, prev_quote_event_ts := fifelse(has_prior, complete_quotes$EVENT_TS[safe_prior], NA_character_)]
 matched[, quote_age_seconds := event_time_num - prev_quote_time]
 
-matched[, quote_valid := !is.na(BID) & !is.na(OFR) & BID > 0 & OFR > 0 & BID <= OFR]
+matched[, quote_valid := is_valid_quote(BID, OFR)]
 matched[, MIDQUOTE := fifelse(quote_valid, (BID + OFR) / 2, NA_real_)]
 matched[, quoted_spread := fifelse(quote_valid, OFR - BID, NA_real_)]
 matched[, quoted_spread_bps := quoted_spread / MIDQUOTE * 10000]
 
 matched[, snapshot_midpoint := (bid_snapshot + ask_snapshot) / 2]
-matched[, snapshot_valid := !is.na(bid_snapshot) & !is.na(ask_snapshot) &
-          bid_snapshot > 0 & ask_snapshot > 0 & bid_snapshot <= ask_snapshot]
+matched[, snapshot_valid := is_valid_quote(bid_snapshot, ask_snapshot)]
 matched[, snapshot_agrees := quote_valid & snapshot_valid &
           abs(BID - bid_snapshot) < 1e-8 & abs(OFR - ask_snapshot) < 1e-8]
 matched[, snapshot_midpoint_difference := snapshot_midpoint - MIDQUOTE]
@@ -114,7 +112,7 @@ matched[, direction := fcase(
 )]
 matched[, classification_method := fcase(
   is.na(prev_quote_seq), "unclassified_no_prior_quote",
-  !is.na(BID) & !is.na(OFR) & BID > OFR, "unclassified_crossed_quote",
+  is.finite(BID) & is.finite(OFR) & BID > OFR, "unclassified_crossed_quote",
   !quote_valid, "unclassified_no_valid_quote",
   PRICE > MIDQUOTE + midpoint_tolerance, "quote_midpoint_rule",
   PRICE < MIDQUOTE - midpoint_tolerance, "quote_midpoint_rule",
@@ -141,8 +139,8 @@ matched[, realized_spread_bps := realized_spread / MIDQUOTE * 10000]
 matched[, price_impact := effective_spread - realized_spread]
 
 quote_comparable <- matched[
-  !is.na(bid_snapshot) & !is.na(ask_snapshot) &
-    !is.na(BID) & !is.na(OFR)
+  is.finite(bid_snapshot) & is.finite(ask_snapshot) &
+    is.finite(BID) & is.finite(OFR)
 ]
 quote_validation <- data.table(
   metric = c(
@@ -156,7 +154,9 @@ quote_validation <- data.table(
     "locked_prevailing_quotes",
     "complete_quote_events",
     "quote_events_sharing_a_timestamp",
-    "one_sided_or_invalid_quote_events"
+    "one_sided_or_invalid_quote_events",
+    "quote_events_with_nonfinite_or_missing_bid_or_ask",
+    "matched_trades_with_nonfinite_or_missing_bid_or_ask"
   ),
   value = c(
     nrow(matched),
@@ -167,11 +167,13 @@ quote_validation <- data.table(
     100 * mean(quote_comparable$BID == quote_comparable$bid_snapshot &
                  quote_comparable$OFR == quote_comparable$ask_snapshot),
     sum(matched$same_exact_quote_timestamp, na.rm = TRUE),
-    sum(!is.na(matched$BID) & !is.na(matched$OFR) & matched$BID > matched$OFR),
-    sum(!is.na(matched$BID) & !is.na(matched$OFR) & matched$BID == matched$OFR),
+    sum(is.finite(matched$BID) & is.finite(matched$OFR) & matched$BID > matched$OFR),
+    sum(is.finite(matched$BID) & is.finite(matched$OFR) & matched$BID == matched$OFR),
     nrow(complete_quotes),
     quotes[, sum(duplicated(EVENT_TS))],
-    nrow(quotes) - nrow(complete_quotes)
+    nrow(quotes) - nrow(complete_quotes),
+    sum(!is.finite(quotes$BID) | !is.finite(quotes$OFR)),
+    sum(!is.finite(matched$BID) | !is.finite(matched$OFR))
   )
 )
 
@@ -221,7 +223,7 @@ exclusions <- rbindlist(list(
     reason = c("no_prior_complete_quote", "crossed_prior_quote"),
     count = c(
       sum(is.na(matched$prev_quote_seq)),
-      sum(!is.na(matched$BID) & !is.na(matched$OFR) &
+      sum(is.finite(matched$BID) & is.finite(matched$OFR) &
             matched$BID > matched$OFR)
     ),
     count_scope = "eligible_trade_quote_state",

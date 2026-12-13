@@ -10,3 +10,5 @@ locked_prevailing_quotes,122
 complete_quote_events,89812
 quote_events_sharing_a_timestamp,40935
 one_sided_or_invalid_quote_events,3
+quote_events_with_nonfinite_or_missing_bid_or_ask,2
+matched_trades_with_nonfinite_or_missing_bid_or_ask,0

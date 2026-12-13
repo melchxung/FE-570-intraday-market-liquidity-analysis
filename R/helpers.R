@@ -1,3 +1,8 @@
+is_valid_quote <- function(bid, ask) {
+  is.finite(bid) & is.finite(ask) & bid > 0 & ask > 0 & bid <= ask &
+    is.finite((bid + ask) / 2)
+}
+
 asof_future_quotes <- function(trades, quotes, horizon_seconds,
                                regular_close = as.POSIXct("2025-10-15 16:00:00",
                                                          tz = "America/New_York")) {
