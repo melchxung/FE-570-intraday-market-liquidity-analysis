@@ -1,0 +1,2 @@
+sample,n_trades_executed_before_15_55,n_same_sample_observations,mean_effective_spread_dollar,mean_realized_spread_dollar,mean_price_impact_dollar,decomposition_residual_dollar
+Trades strictly before 15:55 ET; first valid future quote before 16:00 ET,165858,165821,0.113113101259792,-0.0216144061126157,0.134727507372408,1.38777878078145e-16

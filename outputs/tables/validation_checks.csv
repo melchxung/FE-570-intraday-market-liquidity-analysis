@@ -1,0 +1,26 @@
+check,observed,passed
+Expected raw event counts,Trade 188008; Mkt. Condition 7; Quote 89815; Correction 3,TRUE
+Raw trade disposition reconciles without double-counting,raw 188008 eligible 184024 invalid required-field rows 4,TRUE
+Field-level invalid counts are marked as overlapping diagnostics,four rows have all three required fields missing,TRUE
+Source event times are nondecreasing,0,TRUE
+"Regular-session sample is within [09:30, 16:00)",2025-10-15 09:30:00.149401 2025-10-15 15:59:59.995651,TRUE
+Every trade has a strictly preceding complete quote event,0,TRUE
+Selected quote is the latest complete prior event,0,TRUE
+Prior quote fields equal trade snapshots,0,TRUE
+"Crossed quotes are invalidated, not replaced by stale quotes",153,TRUE
+Crossed-quote trades have a distinct unclassified label,153,TRUE
+Quoted spread and midpoint identities,OFR-BID; (BID+OFR)/2,TRUE
+Effective spread identity,2 * direction * (PRICE - MIDQUOTE),TRUE
+Future 5-minute quote is at or after target,min delay = 5.00679016113281e-06,TRUE
+Selected future quote is the first valid event at/after target,0,TRUE
+Future midpoint and realized-spread identity,first valid quote at/after target; 2*d*(P-future midpoint),TRUE
+Price impact decomposition,effective spread - realized spread,TRUE
+Size categories cover all eligible trades,4,TRUE
+Five-minute primary trades are strictly before 15:55,165858,TRUE
+15:55 cutoff and primary-sample exclusions reconcile,exact-boundary trades 0 crossed quotes 37,TRUE
+Five-minute estimates reconcile to their stated samples,primary -0.0216144061126157 all available -0.0150928933763348,TRUE
+"Primary five-minute ES, RS, and PI use the same observations",n 165821 ES 0.113113101259792 RS -0.0216144061126157 PI 0.134727507372408,TRUE
+Trade-size cost is labeled as a per-trade mean,mean_estimated_cost_per_trade,TRUE
+Pooled Roll uses sample covariance of adjacent eligible price changes,reported -0.00292471875948969 recalculated -0.00292471875948969,TRUE
+Roll table reports intraday groups and undefined exchange estimates,7 intraday groups; 7 nonnegative exchange covariances,TRUE
+Exact horizon ties select the first same-time quote event,selected source sequence 20 from two quote events at the exact target,TRUE

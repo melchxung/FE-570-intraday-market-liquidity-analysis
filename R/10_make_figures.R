@@ -47,10 +47,14 @@ p5 <- ggplot(horizon, aes(x = horizon_seconds, y = mean_rs_dollar)) +
        caption = "Dashed line: overall mean effective spread")
 ggsave("outputs/figures/realized_spread_by_horizon.png", p5, width = 10, height = 6, dpi = 200)
 
-p6 <- ggplot(subsampled, aes(x = sampling_lag_trades, y = mean_quoted)) +
+p6_data <- subsampled[sampling_method == "time_bin_first_trade"]
+p6_data[, frequency := factor(frequency,
+  levels = c("60_seconds", "300_seconds", "900_seconds"),
+  labels = c("1 minute", "5 minutes", "15 minutes"))]
+p6 <- ggplot(p6_data, aes(x = frequency, y = mean_quoted_dollar, group = 1)) +
   geom_line(color = "#1f4e79", linewidth = 1) +
-  geom_point() +
-  labs(title = "Subsampled mean quoted spread", x = "Sampling lag (trades)",
+  geom_point(size = 2) +
+  labs(title = "Time-based subsampled mean quoted spread", x = "Sampling interval",
        y = "Quoted spread (dollars)",
-       caption = "Lag 0 is the full-frequency benchmark")
+       caption = "First eligible trade per fixed interval, anchored at 09:30 ET")
 ggsave("outputs/figures/subsampled_quoted_spread.png", p6, width = 10, height = 6, dpi = 200)

@@ -2,8 +2,8 @@ source("R/00_setup.R")
 clean <- readRDS("outputs/processed/cleaned_taq.rds")
 m <- clean$matched
 
-m <- m[order(DT)]
-mid_prices <- m[, .(mid = mid_snapshot), by = DT]
+setorder(m, source_seq)
+mid_prices <- m[quote_valid == TRUE, .(mid = MIDQUOTE), by = DT]
 setorder(mid_prices, DT)
 mid_prices[, r := c(NA_real_, diff(log(mid)))]
 mid_prices[, interval := cut(DT,

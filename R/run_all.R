@@ -8,5 +8,6 @@ source("R/07_roll_model.R")
 source("R/08_subsampled_spreads.R")
 source("R/09_volatility_analysis.R")
 source("R/10_make_figures.R")
+source("R/11_validate_results.R")
 
 capture.output(sessionInfo(), file = "outputs/tables/session_info.txt")

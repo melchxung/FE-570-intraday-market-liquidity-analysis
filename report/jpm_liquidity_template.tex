@@ -1,0 +1,477 @@
+\documentclass[12pt,a4paper]{article}
+
+\setlength{\parindent}{0pt}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[english]{babel}
+\usepackage{setspace}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{amsmath}
+\usepackage{enumitem}
+\usepackage[table]{xcolor}
+\usepackage{graphicx}
+\usepackage{listings}
+\usepackage{float}
+\usepackage[backend=biber,style=apa]{biblatex}
+\addbibresource{references.bib}
+\usepackage[hidelinks]{hyperref}
+
+\definecolor{lightblue}{RGB}{204, 229, 255}
+\onehalfspacing
+\floatplacement{table}{H}
+\floatplacement{figure}{H}
+\graphicspath{{../outputs/figures/}{figures/}{./}}
+
+\newcommand{\todo}[1]{\textcolor{red}{[TODO: #1]}}
+\newcommand{\note}[1]{\textcolor{blue}{[NOTE: #1]}}
+\newcommand{\blankline}{\vspace{\baselineskip}}
+
+\lstset{
+  basicstyle=\ttfamily\small,
+  keywordstyle=\color{blue},
+  commentstyle=\color{gray},
+  stringstyle=\color{teal},
+  frame=single,
+  breaklines=true,
+  breakindent=0pt,
+  breakautoindent=false,
+  language=Python
+}
+
+\begin{document}
+
+\begin{titlepage}
+  \centering
+  \vspace*{2cm}
+  {\LARGE\bfseries FE 570 - Market Microstructure \& Trading Strategies\par}
+  \vspace{0.6cm}
+  {\large Final Project Report\par}
+  \vspace{0.4cm}
+  {\large Intraday Market Liquidity: JPM, October 15, 2025\par}
+  \vfill
+  \includegraphics[width=0.35\textwidth]{stevens_logo.png}\par
+  \vfill
+  \begin{tabularx}{\textwidth}{@{}lX@{}}
+    \textbf{Group Members:} & Melody Cheung \\[0.3cm]
+    \textbf{Course:}        & FE 570 Market Microstructure \& Trading Strategies \\
+    \textbf{Instructor:}    & Dan Pirjol \\
+    \textbf{Semester:}      & Fall 2026 \\
+    \textbf{Date:}          & \today \\
+  \end{tabularx}
+  \vspace{2cm}
+\end{titlepage}
+
+\tableofcontents
+\newpage
+
+\section{Introduction}
+
+Liquidity affects the cost of executing a trade and the price risk borne by
+liquidity providers. This report studies JPMorgan Chase \& Co.\ (JPM) on
+October 15, 2025, using the supplied event-level trade and quote export. It
+measures quoted, effective, and realized spreads, examines variation across
+the trading day, trade sizes, and exchange codes, and compares observed
+spreads with the Roll estimator.
+\blankline
+
+The analysis is descriptive: it covers one stock on one day, uses estimated
+trade directions, and does not establish causal effects or venue quality.
+Unless otherwise stated, spreads are full spreads in U.S.\ dollars per
+share, and times are Eastern Time (ET).
+
+\subsection{Executive summary}
+\begin{itemize}[leftmargin=*]
+  \item The mean quoted spread was \$0.1803 and the mean effective spread was
+    \$0.1055.
+  \item Mean effective spread was \$0.1889 in the opening hour and \$0.0428
+    in the final half-hour. The decline across intervals was not monotonic.
+  \item The primary five-minute realized spread was $-\$0.0216$ per share,
+    based on 165,821 trades with eligible pre-close future quotes.
+  \item The smallest trade-size quartile had a mean effective spread of
+    \$0.1692, compared with \$0.0885, \$0.0790, and \$0.0852 for the
+    remaining quartiles.
+\end{itemize}
+
+\section{Data and sample construction}
+
+The raw export contains 277,833 event rows: 188,008 Trade events, 89,815
+Quote events, seven market-condition events, and three corrections. The
+regular session is 09:30:00 inclusive to 16:00:00 exclusive. A trade is
+eligible when price and volume are positive and finite and the exchange
+code is present.
+
+\begin{table}
+  \centering
+  \caption{Mutually exclusive disposition of raw Trade events}
+  \label{tab:disposition}
+  \begin{tabular}{lr}
+    \toprule
+    Disposition & Trades \\
+    \midrule
+    Before the regular session & 3,092 \\
+    Invalid required fields during the session & 4 \\
+    Eligible regular-session trades & 184,024 \\
+    At or after 16:00 & 888 \\
+    \midrule
+    Total & 188,008 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+All four invalid-field rows simultaneously lack price, volume, and exchange;
+these field-level counts overlap and must not be added as separate
+exclusions. The subsequent quote-state and direction diagnostics are
+subsets of the eligible sample, not additional raw-trade dispositions.
+
+\subsection{Trade--quote matching and quote definition}
+
+For each eligible trade, the prevailing quote is the latest complete
+two-sided Quote event strictly before the trade in the original event
+sequence. Source order resolves equal timestamps. A crossed quote remains
+the selected state but is invalid for spread measurement; an older quote is
+not substituted. Locked quotes are retained. The selection yields 153
+trades with crossed prevailing quotes and 122 with locked quotes.
+\blankline
+
+All 184,024 eligible trades have a prior complete quote, and their matched
+bid and ask agree exactly with their trade-attached quote snapshots. The
+median quote age is 0.0250 seconds and the 99th percentile is 5.4925 seconds.
+This confirms agreement with the feed's own snapshot, not that the quote is
+the national best bid and offer (NBBO). The supplied fields do not verify
+whether the quote stream is consolidated.
+
+\section{Methods}
+
+\subsection{Trade direction and effective spread}
+
+Direction is estimated by quote-midpoint classification with a tick-test
+fallback, a Lee--Ready-style procedure rather than the original
+quote-timing adjustment \parencite{lee_ready_1991}. A trade above (below)
+the midpoint is classified as buyer-initiated (seller-initiated). For a
+midpoint trade, the tick test compares its price with the immediately
+preceding \emph{eligible regular-session trade} in source order; a zero tick
+inherits the last nonzero tick direction. These are estimated aggressor
+directions, not observed buyer or seller initiations.
+\blankline
+
+The midpoint rule classifies 145,143 trades (78.87\%), the midpoint tick
+test classifies 38,728 (21.05\%), and 153 (0.08\%) remain unclassified
+because their prevailing quote is crossed.
+\blankline
+
+For bid $B_i$, ask $A_i$, trade price $P_i$, estimated direction
+$d_i\in\{-1,+1\}$, and midpoint $M_i=(A_i+B_i)/2$, the quoted and effective
+spreads are
+\begin{equation}
+  QS_i=A_i-B_i,
+  \qquad
+  ES_i=2d_i(P_i-M_i).
+  \label{eq:effective}
+\end{equation}
+Basis-point spreads divide the corresponding dollar spread by the prevailing
+midpoint and multiply by 10,000. The full-session mean quoted and effective
+spreads are \$0.1803 (5.8400 basis points) and \$0.1055 (3.4196 basis
+points), respectively, using 183,871 valid observations.
+
+\subsection{Realized spread and price impact}
+
+The future midpoint $M_{i,h}$ is the first valid separate-quote midpoint at
+or after the trade time plus horizon $h$. For five minutes,
+\begin{equation}
+  RS_i=2d_i(P_i-M_{i,300}),\qquad
+  PI_i=2d_i(M_{i,300}-M_i),\qquad ES_i=RS_i+PI_i.
+  \label{eq:decomposition}
+\end{equation}
+
+The primary five-minute candidate sample contains eligible trades
+\emph{strictly before} 15:55. A classified direction and a valid future
+quote strictly before 16:00 are required for inclusion. Thus each target
+time is before the close, although a later qualifying quote must still be
+observed. There are 165,858 candidate trades and 165,821 included
+observations. The 37 exclusions are all crossed-quote, unclassified trades;
+there are no trades exactly at 15:55:00, and no classified candidates
+without a future midpoint or with a first valid future quote at or after the
+close.
+
+\begin{table}
+  \centering
+  \caption{Primary five-minute decomposition on the same 165,821 trades}
+  \label{tab:decomposition}
+  \begin{tabular}{lr}
+    \toprule
+    Mean measure & USD per share \\
+    \midrule
+    Effective spread & 0.1131 \\
+    Realized spread & $-0.0216$ \\
+    Price impact & 0.1347 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+As a sensitivity, using all available future quotes for the full-session
+trade sample gives a mean realized spread of $-\$0.0151$, or \$0.0065
+higher than the primary estimate. This sensitivity includes extended-hours
+quotes. Its mean actual elapsed horizon is 302.762 seconds, the median is
+300.759 seconds, and the 99th percentile delay beyond the target is
+40.705 seconds. The difference between samples reflects both the trade
+selection and the future-quote boundary.
+
+\begin{figure}
+  \centering
+  \includegraphics[width=0.8\textwidth]{realized_spread_by_horizon.png}
+  \caption{Mean realized spread by horizon for the full-session,
+  all-available-quote sensitivity, in USD per share. The five-minute point
+  is not the restricted primary estimate.}
+  \label{fig:horizon}
+\end{figure}
+
+The zero-second point equals the full-session effective spread by
+construction. The curve need not decrease monotonically; horizons also
+differ in elapsed quote delays and exposure to the close.
+
+\section{Empirical results}
+
+\subsection{Intraday variation}
+
+\begin{table}
+  \centering
+  \caption{Intraday mean quoted and effective spreads}
+  \label{tab:intraday}
+  \begin{tabular}{lrrr}
+    \toprule
+    Interval (ET) & Eligible trades & Quoted (\$) & Effective (\$) \\
+    \midrule
+    09:30--10:30 & 47,721 & 0.2775 & 0.1889 \\
+    10:30--11:30 & 26,281 & 0.1956 & 0.0990 \\
+    11:30--12:30 & 21,160 & 0.1747 & 0.0886 \\
+    12:30--13:30 & 16,291 & 0.1734 & 0.0930 \\
+    13:30--14:30 & 21,424 & 0.1519 & 0.0796 \\
+    14:30--15:30 & 18,615 & 0.1263 & 0.0702 \\
+    15:30--16:00 & 32,532 & 0.0820 & 0.0428 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{figure}
+  \centering
+  \includegraphics[width=0.8\textwidth]{intraday_effective_spread.png}
+  \caption{Mean effective spread by trading interval, in USD per share.
+  The closing interval is 30 minutes; the others are one hour.}
+  \label{fig:intraday}
+\end{figure}
+
+The opening hour has the widest mean effective spread, and the final
+half-hour has the narrowest. Spreads do not decline monotonically: the
+12:30--13:30 mean is slightly higher than the preceding interval. Opening
+price discovery and changes in liquidity supply are plausible explanations,
+but one day of descriptive data cannot identify their separate effects.
+The closing half-hour is shorter and is not directly equivalent to a
+full-hour interval.
+
+\subsection{Trade size and execution cost}
+
+For a trade of $Q_i$ shares, the estimated spread-related cost is
+\begin{equation}
+  \text{Estimated Cost}_i=\frac{ES_i}{2}Q_i.
+  \label{eq:cost}
+\end{equation}
+This is a per-trade spread-related estimate, not the aggregate cost for a
+group or the complete economic cost of execution.
+
+\begin{table}
+  \centering
+  \caption{Fixed trade-size groups and mean cost per valid trade}
+  \label{tab:fixed-size}
+  \begin{tabular}{lrrr}
+    \toprule
+    Shares & Eligible trades & Effective (\$) & Mean cost (\$) \\
+    \midrule
+    1--100 & 174,635 & 0.1063 & 1.27 \\
+    101--1,000 & 9,061 & 0.0896 & 11.78 \\
+    1,001--10,000 & 324 & 0.1250 & 133.39 \\
+    More than 10,000 & 4 & 0.8650 & 82,279.81 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Fixed groups are highly imbalanced, and the very-large group has only four
+trades. Its mean should not be generalized. Sample-relative quartiles offer
+a more balanced sensitivity:
+
+\begin{table}
+  \centering
+  \caption{Equal-count trade-size quartiles}
+  \label{tab:quartiles}
+  \begin{tabular}{lrr}
+    \toprule
+    Quartile & Eligible trades & Mean effective spread (\$) \\
+    \midrule
+    Q1: smallest & 46,006 & 0.1692 \\
+    Q2 & 46,006 & 0.0885 \\
+    Q3 & 46,006 & 0.0790 \\
+    Q4: largest & 46,006 & 0.0852 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+The smallest quartile is wider than the other three, but the pattern is not
+monotonic. Ties are split using source sequence to make equal-count groups,
+so equal-sized trades may be assigned to different quartiles.
+
+\subsection{Exchange comparisons}
+
+The codes below are retained as supplied, without a verified mapping to
+exchange names. ADF represents 42.57\% of eligible trades.
+
+\begin{table}
+  \centering
+  \caption{Selected unconditional exchange-code averages}
+  \label{tab:exchange}
+  \begin{tabular}{lrrr}
+    \toprule
+    Code & Eligible trades & Quoted (\$) & Effective (\$) \\
+    \midrule
+    ADF & 78,330 & 0.2139 & 0.1309 \\
+    NYS & 29,127 & 0.1480 & 0.0936 \\
+    THM & 27,810 & 0.1541 & 0.0793 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+These are unconditional descriptive averages, not estimates of venue
+quality. Differences in trade size, time of day, order flow, and execution
+type may affect the comparison.
+
+\section{Robustness and model comparison}
+
+\subsection{Outliers and locked quotes}
+
+The effective-spread 99th percentile is \$1.5800, the 99.9th percentile is
+\$2.9600, and the maximum is \$4.5500. A 0.5\% tail-winsorized mean is
+\$0.1021, compared with the unmodified mean of \$0.1055. Locked quotes
+account for 122 eligible trades and have a mean effective spread of
+\$0.0094; positive-spread states have a mean of \$0.1056.
+
+\subsection{Sampling frequency}
+
+Trade-index subsampling retains every $k$th eligible trade, anchored at the
+first event. Time-bin sampling instead retains the first eligible trade in
+fixed clock-time bins anchored at 09:30. The two schemes weight trading
+activity differently.
+
+\begin{table}
+  \centering
+  \caption{Selected subsampling estimates}
+  \label{tab:subsampling}
+  \begin{tabular}{lrrr}
+    \toprule
+    Method & Sampled trades & Quoted (\$) & Effective (\$) \\
+    \midrule
+    Full frequency & 184,024 & 0.1803 & 0.1055 \\
+    Every 10th trade & 18,403 & 0.1802 & 0.1061 \\
+    First trade per minute & 390 & 0.1833 & 0.0848 \\
+    First trade per 5 minutes & 78 & 0.1942 & 0.0813 \\
+    First trade per 15 minutes & 26 & 0.2496 & 0.1302 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Fixed-time samples give each nonempty interval equal weight and discard
+within-bin trades; they need not match activity-weighted full-frequency
+averages. The 15-minute estimate has only 26 observations.
+
+\subsection{Roll estimator}
+
+The classic Roll model estimates a spread indirectly from the sample
+covariance of adjacent transaction-price changes \parencite{roll_1984}:
+\begin{equation}
+  \widehat{S}_{\text{Roll}}=
+  2\sqrt{-\widehat{\operatorname{Cov}}(\Delta P_t,\Delta P_{t-1})}.
+  \label{eq:roll}
+\end{equation}
+Price changes are calculated from successive quote-valid trades in source
+order. Within an exchange or intraday group, changes use successive retained
+trades in that group. The covariance is the ordinary sample covariance of
+adjacent changes. A nonnegative covariance gives no real-valued classic
+estimate; seven exchange groups have this outcome.
+
+\begin{table}
+  \centering
+  \caption{Roll estimates by trading interval}
+  \label{tab:roll}
+  \begin{tabular}{lrr}
+    \toprule
+    Interval (ET) & Quote-valid trades & Roll estimate (\$) \\
+    \midrule
+    09:30--10:30 & 47,684 & 0.1424 \\
+    10:30--11:30 & 26,281 & 0.1137 \\
+    11:30--12:30 & 21,160 & 0.1000 \\
+    12:30--13:30 & 16,291 & 0.1130 \\
+    13:30--14:30 & 21,424 & 0.0869 \\
+    14:30--15:30 & 18,615 & 0.0927 \\
+    15:30--16:00 & 32,416 & 0.0563 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+The pooled covariance is $-0.002925$ and the Roll estimate is \$0.1082.
+This is closer to the observed mean effective spread of \$0.1055 than the
+mean quoted spread of \$0.1803. It remains a model-based estimate, not a
+direct quoted spread: bid--ask bounce, stable spread, and assumptions about
+the efficient-price process are important, and serial dependence or sample
+filtering can alter the covariance.
+
+\section{Conclusions and limitations}
+
+Intraday variation is the clearest descriptive result: the opening hour is
+considerably wider than the closing half-hour, with a nonmonotone path
+between them. Small-size quartile trades have wider effective spreads on
+average, although the quartiles split ties and are not natural economic
+categories.
+\blankline
+
+On the identical primary five-minute sample, the decomposition is
+\$0.1131 $= -\$0.0216 + \$0.1347$. Negative realized spread and positive
+price impact are consistent with subsequent midpoint movement unfavorable
+to the estimated liquidity provider on average. This is not definitive
+evidence of adverse selection: the conclusion depends on estimated trade
+signs, the horizon, and close treatment.
+\blankline
+
+Key limitations are the one-stock, one-day sample; an unverified NBBO
+designation; source-order assumptions; classification error; selection
+around the close; exchange and order-flow composition; and incomplete
+order-book depth. The calculations and audit tables are reproducible from
+the accompanying analysis pipeline. The numerical results in this
+standalone document are a snapshot of its current outputs.
+
+
+\newpage
+\appendix
+\section{R analysis code}
+
+The following selected scripts show the pipeline entry point and the core
+quote-matching, trade-size, Roll, and realized-spread calculations. The
+complete analysis, including setup, other summaries, figures, and validation,
+is in the repository's \texttt{R/} directory. The listings depend on those
+other files and are not standalone. Run \texttt{R/run\_all.R} from the
+repository root with the input data and required packages described in the
+README.
+
+\newcommand{\analysislisting}[2]{%
+  \IfFileExists{../R/#1}{%
+    \lstinputlisting[language=R,caption={#2}]{../R/#1}%
+  }{%
+    \lstinputlisting[language=R,caption={#2}]{R/#1}%
+  }%
+}
+
+\analysislisting{run_all.R}{Pipeline entry point: run\_all.R}
+\analysislisting{helpers.R}{Future quote matching: helpers.R}
+\analysislisting{02_clean_taq.R}{Trade and quote cleaning: 02\_clean\_taq.R}
+\analysislisting{06_trade_size_analysis.R}{Trade-size analysis: 06\_trade\_size\_analysis.R}
+\analysislisting{07_roll_model.R}{Roll model: 07\_roll\_model.R}
+\analysislisting{08_subsampled_spreads.R}{Subsampling and realized spreads: 08\_subsampled\_spreads.R}
+\end{document}

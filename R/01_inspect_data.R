@@ -3,15 +3,28 @@ source("R/00_setup.R")
 raw_path <- "data/raw/JPM-15Oct25.csv"
 raw <- fread(raw_path, na.strings = c("", "NA"),
              colClasses = list(character = c("Date-Time")))
+raw[, source_seq := .I]
 
 timestamp_text <- gsub("T", " ", raw$`Date-Time`, fixed = TRUE)
 timestamp_text <- substr(timestamp_text, 1, nchar(timestamp_text) - 3)
 raw[, timestamp := as.POSIXct(timestamp_text,
                               format = "%Y-%m-%d %H:%M:%OS",
                               tz = tz_et)]
+timestamp_whole <- sub("\\.[0-9]+$", "", timestamp_text)
+timestamp_fraction <- sub("^.*\\.", "", timestamp_text)
+timestamp_fraction[!grepl("\\.", timestamp_text)] <- "0"
+raw[, event_time_num := as.numeric(as.POSIXct(
+  timestamp_whole, format = "%Y-%m-%d %H:%M:%S", tz = tz_et
+)) + as.numeric(paste0("0.", timestamp_fraction))]
 
 if (any(is.na(raw$timestamp))) {
   stop("One or more timestamps failed to parse")
+}
+if (any(diff(raw$event_time_num) < 0)) {
+  stop("Source rows are not timestamp ordered; event sequence cannot safely break timestamp ties")
+}
+if (any(!grepl("-04$", raw$`Date-Time`))) {
+  stop("Expected explicit -04 offsets throughout the supplied October 15, 2025 file")
 }
 
 event_counts <- raw[, .N, by = Type][order(-N)]

@@ -12,6 +12,7 @@ library(data.table)
 event_counts <- fread("../outputs/tables/event_type_counts.csv")
 timestamp_summary <- fread("../outputs/tables/timestamp_summary.csv")
 exclusions <- fread("../outputs/tables/exclusion_log.csv")
+primary_decomposition <- fread("../outputs/tables/primary_spread_decomposition.csv")
 overall <- fread("../outputs/tables/overall_liquidity.csv")
 exchange_counts <- fread("../outputs/tables/exchange_counts.csv")
 exchange_liq <- fread("../outputs/tables/exchange_liquidity.csv")
@@ -20,23 +21,78 @@ size <- fread("../outputs/tables/trade_size_liquidity.csv")
 roll <- fread("../outputs/tables/roll_estimates.csv")
 horizon <- fread("../outputs/tables/realized_spread_by_horizon.csv")
 subsampled <- fread("../outputs/tables/subsampled_spreads.csv")
+quote_validation <- fread("../outputs/tables/quote_match_validation.csv")
+quote_age <- fread("../outputs/tables/prevailing_quote_age.csv")
+classification <- fread("../outputs/tables/trade_classification_counts.csv")
+outlier_robustness <- fread("../outputs/tables/spread_outlier_robustness.csv")
+locked_robustness <- fread("../outputs/tables/locked_quote_robustness.csv")
+size_quartiles <- fread("../outputs/tables/trade_size_quartile_sensitivity.csv")
+validation_checks <- fread("../outputs/tables/validation_checks.csv")
+primary_sample_audit <- fread("../outputs/tables/primary_5min_sample_audit.csv")
 clean <- readRDS("../outputs/processed/cleaned_taq.rds")
+five_minute <- horizon[horizon_seconds == 300]
+overall_value <- function(name) overall$mean[match(name, overall$measure)]
+five_minute_value <- function(column) five_minute[[column]][1]
+exclusion_value <- function(reason) exclusions$count[match(reason, exclusions$reason)]
+primary_audit_value <- function(diagnostic) {
+  primary_sample_audit$count[match(diagnostic, primary_sample_audit$diagnostic)]
+}
+high_activity <- intraday[which.max(mean_effective_dollar)]
+low_activity <- intraday[which.min(mean_effective_dollar)]
+top_exchange <- exchange_counts[1]
+pooled_roll <- roll[grouping == "pooled"]
+roll_intraday <- roll[grouping == "intraday_interval"]
+roll_exchange <- roll[grouping == "exchange"]
+adf <- exchange_liq[EX == "ADF"]
+nys <- exchange_liq[EX == "NYS"]
+thm <- exchange_liq[EX == "THM"]
+q1_size <- size_quartiles[size_quartile == "Q1 smallest"]
+q2_size <- size_quartiles[size_quartile == "Q2"]
+q3_size <- size_quartiles[size_quartile == "Q3"]
+q4_size <- size_quartiles[size_quartile == "Q4 largest"]
+first_hour <- intraday[interval == "09:30-10:30"]
+midday_early <- intraday[interval == "11:30-12:30"]
+midday_late <- intraday[interval == "12:30-13:30"]
+last_half_hour <- intraday[interval == "15:30-16:00"]
+quote_rule_pct <- 100 * classification[classification_method == "quote_midpoint_rule", fraction]
+tick_test_pct <- 100 * classification[classification_method == "midpoint_tick_test", fraction]
+unclassified_pct <- 100 * classification[grepl("^unclassified", classification_method), fraction]
 ```
+
+# Executive summary
+
+- The mean quoted spread was USD `r sprintf("%.4f", overall_value("quoted_spread_dollars"))`, compared with a mean effective spread of USD `r sprintf("%.4f", overall_value("effective_spread_dollars"))`.
+- Mean effective spread fell from USD `r sprintf("%.4f", first_hour$mean_effective_dollar)` in the opening hour to USD `r sprintf("%.4f", last_half_hour$mean_effective_dollar)` in the final half-hour.
+- The primary five-minute realized spread was USD `r sprintf("%.4f", primary_decomposition$mean_realized_spread_dollar)` per share.
+- The smallest trade-size quartile had a mean effective spread of USD `r sprintf("%.4f", q1_size$mean_effective_dollar)`, compared with USD `r sprintf("%.4f", q2_size$mean_effective_dollar)`, `r sprintf("%.4f", q3_size$mean_effective_dollar)`, and `r sprintf("%.4f", q4_size$mean_effective_dollar)` in the other quartiles.
 
 # 1. The microstructure dataset
 
 The supplied CSV is a raw event export for JPM on October 15, 2025. It contains separate Trade, Quote, Market-Condition, and Correction events, not a pre-matched TAQ object. The source contains `r sum(event_counts$N)` rows: `r event_counts[Type=="Trade",N]` trades, `r event_counts[Type=="Quote",N]` quotes, `r event_counts[Type=="Mkt. Condition",N]` market-condition records, and `r event_counts[Type=="Correction",N]` corrections. Timestamp strings run from `r timestamp_summary$first` through `r timestamp_summary$last` Eastern Time.
 
-The primary sample uses regular-session trades from 09:30:00 inclusive to 16:00:00 exclusive. `r nrow(clean$matched)` trades remain eligible. Exclusions are recorded in `exclusion_log.csv`.
+The primary sample uses regular-session trades from 09:30:00 inclusive to 16:00:00 exclusive. `r nrow(clean$matched)` trades remain eligible. Exclusions and diagnostics are recorded in `exclusion_log.csv`.
 
 ```{r}
 knitr::kable(exchange_counts, digits=2, caption="Trade count and percentage by exchange")
-knitr::kable(exclusions, caption="Exclusion counts")
+knitr::kable(exclusions, caption="Trade dispositions, field audit, and quote diagnostics")
+```
+
+The raw Trade rows reconcile as `r exclusion_value("pre_regular_session")` pre-session + `r exclusion_value("invalid_required_trade_fields_during_session")` with invalid required fields + `r exclusion_value("eligible_regular_session_trade")` eligible regular-session trades + `r exclusion_value("after_regular_session_or_at_16_00")` at/after 16:00 = `r sum(event_counts[Type=="Trade",N])`. The four invalid-field rows have missing/invalid price, volume, and exchange simultaneously; the three field-level counts are overlapping diagnostics, not additive exclusions. The 153 crossed-quote states and zero missing-prior-quote states are quote diagnostics within the eligible sample, not additional raw-trade exclusions.
+
+### Quote matching validation
+
+The raw event stream is already time ordered. `source_seq` preserves its original row order and is used to resolve ties when a quote and trade have the same timestamp. For each trade, matching selects the latest complete two-sided Quote event strictly before that trade in source order. Crossed states are retained during selection so their trades are marked invalid; matching does not silently fall back to an older, apparently valid quote. Locked quotes are retained and separately flagged.
+
+An explicit as-of procedure is used instead of timestamp-only matching defaults so that the source event order remains visible and testable. The exact raw timestamp strings are retained; fractional seconds are also represented numerically for horizon calculations. The matched quote agrees exactly with the trade-attached bid and ask snapshot for `r quote_validation[metric=="exact_bid_ask_snapshot_agreement", value]` of `r quote_validation[metric=="trade_snapshots_comparable", value]` comparable trades (`r round(quote_validation[metric=="snapshot_agreement_percent", value], 4)`%). This supports using the separate Quote stream as the feed-provided prevailing two-sided quote state. The supplied fields do not identify the quote stream as NBBO or establish consolidated national-market coverage; the Buyer ID and Seller ID fields alone do not establish that status. Exact snapshot agreement validates the match to the feed's own snapshot, not an NBBO designation. The quote-to-trade age has median `r round(quote_age$median_seconds, 4)` seconds and 99th percentile `r round(quote_age$p99_seconds, 4)` seconds. `r quote_validation[metric=="trade_and_prior_quote_with_identical_raw_timestamp", value]` matches share the exact raw timestamp; their source row order resolves whether the quote preceded the trade. Detailed match diagnostics are in `quote_match_validation.csv` and `prevailing_quote_age.csv`.
+
+```{r}
+knitr::kable(quote_validation, digits=4, caption="Trade-to-quote matching validation")
+knitr::kable(quote_age, digits=5, caption="Age of selected prevailing quote")
 ```
 
 # 2. Liquidity analysis
 
-This report calculates quoted spread, effective spread, five-minute realized spread, price impact, exchange comparisons, intraday spreads, trade-size spreads, Roll estimates, horizon sensitivity, and subsampled spreads. Trade direction is classified with a Lee-Ready midpoint rule because no verified trade-side field was supplied.
+This report calculates quoted spread, effective spread, five-minute realized spread, price impact, exchange comparisons, intraday spreads, trade-size spreads, Roll estimates, horizon sensitivity, and subsampled spreads. Trade direction is not supplied as a verified aggressor-side field, so it is estimated using quote-midpoint classification with a tick-test fallback (Lee-Ready-style).
 
 # 3. Quoted spread and effective spread
 
@@ -45,6 +101,14 @@ Quoted spread is the ask minus bid. Effective spread uses the full-spread conven
 ES_i=2d_i(p_i-m_i)
 \]
 where \(d_i=+1\) for buyer-initiated, \(-1\) for seller-initiated, and \(m_i=(bid+ask)/2\).
+
+When the trade price is above/below the matched midpoint, it is classified buyer-/seller-initiated. A trade at the midpoint uses the tick test against the immediately preceding **eligible regular-session Trade row** in source event order. Eligible rows have valid positive price and volume and a nonmissing exchange code; other raw Trade rows are not used as tick references. Zero price changes inherit the last nonzero eligible-trade tick direction. If no such direction exists, the observation remains unclassified. Neither Buyer ID nor Seller ID is interpreted as the trade's aggressor side. These are estimated aggressor directions, not observed buyer/seller initiation.
+
+```{r}
+knitr::kable(classification, digits=4, caption="Trade classification method and coverage")
+```
+
+Of all eligible trades, `r sprintf("%.2f", quote_rule_pct)`% are classified by the quote-midpoint rule, `r sprintf("%.2f", tick_test_pct)`% by the midpoint tick test, and `r sprintf("%.2f", unclassified_pct)`% remain unclassified. The 153 trades with crossed prevailing quotes are specifically labeled `unclassified_crossed_quote`; they are distinct from trades lacking a prior quote or a usable quote state, and are not classified from an invalid midpoint.
 
 ```{r}
 knitr::kable(overall, digits=c(0,0,4,4,4,4,4,4), caption="Overall liquidity summary")
@@ -55,21 +119,29 @@ knitr::kable(exchange_liq, digits=4, caption="Liquidity statistics by exchange")
 knitr::include_graphics("../outputs/figures/exchange_trade_counts.png")
 ```
 
+The chart uses the exchange identifiers exactly as supplied. ADF has the largest share of the sample, so pooled results are influenced by its executions.
+
 # 4. Realized spread
 
-The primary realized-spread horizon is five minutes. Future midpoints are the first valid separate-quote midpoint at or after trade time plus 300 seconds. Realized spread is `2*d*(trade price-future midpoint)`; price impact is effective spread minus realized spread. Midpoint trades without a direction are excluded from signed spread calculations.
+The primary five-minute realized-spread sample uses trades executed strictly before 15:55 ET and requires the selected future quote to be strictly before 16:00 ET. The strict trade cutoff places each five-minute target before the regular-session close; trades without a classifiable direction or a qualifying future midpoint are not included. The all-available estimate for the full regular-session trade sample, including post-close future quotes, is retained as a sensitivity. A full-session trade sample restricted only to before-close future quotes is also shown for comparison; it can selectively lose late-day observations and is not the primary estimate. Target times use the preserved fractional-second event time; at each horizon the selected midpoint is the first valid separate-quote event at or after the target. Effective and realized spread use the same direction and full-spread convention, and price impact is effective spread minus realized spread.
 
 ```{r}
 knitr::kable(horizon, digits=4, caption="Realized spread by post-trade horizon")
+knitr::kable(primary_decomposition, digits=5, caption="Primary five-minute ES, RS, and PI on the same observations")
+knitr::kable(primary_sample_audit, caption="Audit of the 15:55 cutoff and primary-sample eligibility")
 ```
+
+The strict pre-cutoff sample contains `r five_minute_value("n_trade_exec_before_15_55")` eligible trades. The timestamp audit finds `r primary_audit_value("trades_exactly_at_15_55_cutoff")` trades exactly at 15:55:00, so the `r five_minute_value("n_trade_exec_before_15_55") - five_minute_value("n_primary_5min_observations")`-trade difference between the pre-cutoff candidate set and the primary sample is not attributable to trades exactly on the boundary. The audit attributes `r primary_audit_value("unclassified_crossed_quote")` observations to crossed prevailing quotes; it also separately reports other unclassified methods, missing future midpoints, and future quotes at or after 16:00. In this dataset the crossed-quote count accounts for the full difference. Effective spread (ES), realized spread (RS), and price impact (PI) in the table are calculated on the same `r five_minute_value("n_primary_5min_observations")` observations, so their means satisfy ES = RS + PI. The primary RS mean is USD `r sprintf("%.4f", primary_decomposition$mean_realized_spread_dollar)` per share. For context, the full-session all-available estimate is USD `r sprintf("%.4f", five_minute_value("mean_rs_dollar"))`; the difference (all-available minus primary) is USD `r sprintf("%.4f", five_minute_value("difference_all_available_minus_primary"))`. Across the all-available five-minute sample, the selected midpoint occurs after a mean of `r round(five_minute_value("mean_actual_elapsed_seconds"), 3)` seconds (median `r round(five_minute_value("median_actual_elapsed_seconds"), 3)` seconds); the 99th percentile delay beyond the target is `r round(five_minute_value("p99_delay_past_target_seconds"), 3)` seconds. `r five_minute_value("n_future_quotes_after_close")` observations use post-close quotes in this sensitivity.
 
 ```{r, out.width="80%", fig.cap="Realized spread across horizons"}
 knitr::include_graphics("../outputs/figures/realized_spread_by_horizon.png")
 ```
 
+The chart's zero-second point equals effective spread by construction. The realized-spread curve is not constrained to decline monotonically; horizons also differ in elapsed-time gaps and in exposure to the close.
+
 # 5. Sub-sampled spreads
 
-Subsampling uses every kth matched trade. Lag zero is the full-frequency benchmark.
+Two distinct schemes are reported. Trade-index subsampling takes every kth eligible trade, anchored at the first event; time-based subsampling takes the first eligible trade in fixed 1-, 5-, or 15-minute bins anchored at 09:30 ET. These estimators answer different questions: trade-index sampling follows event activity, while fixed-time bins regularize clock time. The full-frequency sample is included as a benchmark.
 
 ```{r}
 knitr::kable(subsampled, digits=4, caption="Subsampled quoted and effective spreads")
@@ -79,9 +151,11 @@ knitr::kable(subsampled, digits=4, caption="Subsampled quoted and effective spre
 knitr::include_graphics("../outputs/figures/subsampled_quoted_spread.png")
 ```
 
+Trade-index estimates remain close to the full-frequency average because they retain observations at a fixed event-count interval. Time-bin estimates differ because only the first trade in each bin is used; that gives each clock interval equal weight, discards within-bin observations, and can select a trade at a systematically different point in each interval. The 15-minute sample contains only 26 observations, so it is especially sensitive to that selection.
+
 # 6. Intraday liquidity
 
-The report uses the seven reference intervals. Each average is accompanied by an observation count.
+The report uses the seven reference intervals. Each average is accompanied by total trade and valid spread counts. The first six bins are one hour; the closing bin is only 30 minutes, so the chart compares per-trade averages rather than total spread sums.
 
 ```{r}
 knitr::kable(intraday, digits=4, caption="Intraday liquidity by reference interval")
@@ -91,32 +165,79 @@ knitr::kable(intraday, digits=4, caption="Intraday liquidity by reference interv
 knitr::include_graphics("../outputs/figures/intraday_effective_spread.png")
 ```
 
+The mean effective spread is widest in the first hour (USD `r sprintf("%.4f", first_hour$mean_effective_dollar)`; `r first_hour$valid_effective_spread_count` valid observations) and narrowest in the final half-hour (USD `r sprintf("%.4f", last_half_hour$mean_effective_dollar)`; `r last_half_hour$valid_effective_spread_count` valid observations). The final half-hour is shorter and contains the closing period, so it should not be treated as directly equivalent to a full-hour interval. Spreads narrow substantially after the opening hour, but the pattern is not strictly monotonic: 12:30-13:30 is slightly wider than 11:30-12:30 (USD `r sprintf("%.4f", midday_late$mean_effective_dollar)` versus USD `r sprintf("%.4f", midday_early$mean_effective_dollar)`). Opening price discovery, overnight information incorporation, volatility, and order-flow imbalance are plausible mechanisms for wider opening spreads; these data do not identify their separate contributions.
+
 # 7. Exchange and trade-size comparisons
 
-Exchange differences are descriptive: exchange codes are retained because reliable venue-name mappings were not supplied.
+Exchange codes are retained exactly as supplied; no verified mapping to exchange names is available. Exchange figures are unconditional venue-level averages and are not adjusted for trade size, time of day, or order-flow composition.
 
 ```{r, out.width="80%", fig.cap="Effective spread by exchange"}
 knitr::include_graphics("../outputs/figures/exchange_effective_spread.png")
 ```
 
-Trade sizes are split into 1-100, 101-1,000, 1,001-10,000, and greater than 10,000 shares. Dollar cost is approximated as effective half-spread times shares.
+ADF's unconditional mean effective spread is USD `r sprintf("%.4f", adf$mean_effective_dollar)`, compared with USD `r sprintf("%.4f", nys$mean_effective_dollar)` for NYS and USD `r sprintf("%.4f", thm$mean_effective_dollar)` for THM. These are descriptive differences in this feed, not venue-quality effects; trade size, time of day, order flow, and execution type may differ by code.
+
+Trade sizes are split into 1-100, 101-1,000, 1,001-10,000, and greater than 10,000 shares. The reported `mean_estimated_cost_per_trade` is the mean spread-related dollar cost per trade with a valid effective spread:
+\[
+\text{Estimated Cost}_i=\frac{ES_i}{2}Q_i,
+\]
+where \(ES_i\) is the effective spread under the full-spread convention and \(Q_i\) is the number of shares traded. The reported average is over `cost_observations` with a valid classified effective spread. It is not the group's aggregate cost or complete economic execution cost. A separate sample-relative quartile sensitivity is included; ties are broken by source sequence to make the groups equal in count, so identical trade sizes can fall into adjacent quartiles.
 
 ```{r}
 knitr::kable(size, digits=4, caption="Liquidity by trade-size category")
+knitr::kable(size_quartiles, digits=4, caption="Sample-relative trade-size quartile sensitivity")
 ```
 
 ```{r, out.width="80%", fig.cap="Effective spread by trade-size category"}
 knitr::include_graphics("../outputs/figures/trade_size_effective_spread.png")
 ```
 
-# 8. Roll model
+The quartile result is nonmonotone: mean effective spread is USD `r sprintf("%.4f", q1_size$mean_effective_dollar)` in the smallest quartile, USD `r sprintf("%.4f", q2_size$mean_effective_dollar)` in Q2, USD `r sprintf("%.4f", q3_size$mean_effective_dollar)` in Q3, and USD `r sprintf("%.4f", q4_size$mean_effective_dollar)` in the largest. The smallest quartile is notably wider than the other three, but these equal-count ranks are not natural size classes, and splitting ties means equal-sized trades may be in different groups. The fixed very-large category has only `r size[grepl("Very large", size_category), trade_count]` trades; its average is too sample-sparse to support a general size-liquidity conclusion. Trade size may be related to execution type, venue, time, and order-flow information, so the pattern is descriptive rather than causal.
 
-The Roll estimate is pooled across all eligible trades and reported only when the covariance of lagged trade-price changes is negative.
+The effective-spread chart reports basis points, while the dollar-cost column in the table reports mean spread-related cost per trade in U.S. dollars. They answer different questions and should not be compared as if they shared units.
+
+### Outlier and locked-quote robustness
+
+The outlier table reports the 99th and 99.9th percentiles, maximum, and mean after 0.5% tail winsorization. The separate locked-quote comparison indicates how often zero quoted spreads occur and how they contribute to effective spreads. Crossed prevailing quotes are excluded from spread calculations, but their count is reported in the quote-match validation table.
 
 ```{r}
-knitr::kable(roll, digits=6, caption="Roll estimates")
+knitr::kable(outlier_robustness, digits=4, caption="Effective-spread outlier sensitivity")
+knitr::kable(locked_robustness, digits=4, caption="Locked versus positive-spread quote states")
+```
+
+# 8. Roll model
+
+The classic Roll estimate is
+\[
+\widehat{S}_{\text{Roll}}
+=
+2\sqrt{-\widehat{\operatorname{Cov}}(\Delta P_t,\Delta P_{t-1})}.
+\]
+It is defined only for negative lag-one covariance. For each pooled, exchange, or intraday group, trade prices are ordered by source sequence after crossed-quote observations are removed; the price changes are \( \Delta P_t=P_t-P_{t-1} \). The reported covariance is the ordinary sample covariance, computed by pairing each retained change with the immediately preceding retained change (R's `cov()` uses de-meaned values and the sample denominator). In exchange and intraday estimates, adjacent changes refer to successive retained observations within that group. “Nonnegative covariance” means the classic formula is not real-valued; the estimate is intentionally reported as unavailable rather than forced to a value. Roll relies on restrictive bid-ask-bounce and price-process assumptions, including stable spread and limited serial dependence in efficient-price changes. Serial dependence, information-driven price movement, and filtering of invalid quote states can affect the covariance, so this is not a direct observed-spread measure.
+
+```{r}
+knitr::kable(pooled_roll, digits=6, caption="Pooled Roll estimate")
+```
+
+The pooled Roll estimate is USD `r sprintf("%.4f", pooled_roll$roll_dollar)` per share, compared with a mean quoted spread of USD `r sprintf("%.4f", pooled_roll$mean_quoted_dollar)` and mean effective spread of USD `r sprintf("%.4f", pooled_roll$mean_effective_dollar)`. In this sample it is much closer to the observed effective spread than to the quoted spread. This does not make Roll an alternative direct spread measure: it is inferred from serial covariance and relies on simplifying assumptions about bid-ask bounce and the price process.
+
+```{r}
+knitr::kable(roll_exchange, digits=5, caption="Exchange Roll estimates and identification status")
+knitr::kable(roll_intraday, digits=5, caption="Roll estimates by reference intraday interval")
 ```
 
 # 9. Conclusions and discussion
 
-Results are empirical findings for JPM on October 15, 2025. They must not be compared directly with January 13, 2021 JPM values or interpreted as causal evidence. Limitations include single-security and single-day coverage, quote/trade timestamp alignment uncertainty, midpoint-classification error, venue composition, and the single-day 15-minute volatility sample.
+**Spread decomposition.** Under the report's full-spread convention, effective spread equals realized spread plus price impact: ES = RS + PI. On the `r primary_decomposition$n_same_sample_observations` observations in the primary five-minute sample, the means are USD `r sprintf("%.4f", primary_decomposition$mean_effective_spread_dollar)` = USD `r sprintf("%.4f", primary_decomposition$mean_realized_spread_dollar)` + USD `r sprintf("%.4f", primary_decomposition$mean_price_impact_dollar)`. Effective spread measures execution relative to the pre-trade midpoint; realized spread uses the future midpoint; price impact captures midpoint movement after execution. The all-available full-session sensitivity for five-minute RS is USD `r sprintf("%.4f", five_minute_value("mean_rs_dollar"))`. The negative primary realized spread is consistent with subsequent midpoint movement against the estimated liquidity provider's side on average, but depends on estimated trade signs, horizon selection, and the regular-session quote boundary; it is not definitive evidence of adverse selection.
+
+**Intraday pattern.** The opening hour has the widest mean effective spread and the final half-hour the narrowest. Spreads decline substantially from the open but do not improve monotonically throughout the day; 12:30-13:30 is slightly wider than the preceding hour. The closing interval is only half as long as the others and is discussed separately. These descriptive patterns are compatible with intraday changes in volatility, information, and liquidity supply, but one day's data cannot identify a causal mechanism.
+
+**Trade size and venue.** The smallest sample-relative size quartile has wider mean effective spreads than the remaining quartiles, while the largest is slightly wider than Q3. The quartiles are rank-based and split ties; they are descriptive bins, not distinct economic types. ADF contributes `r round(top_exchange$percentage, 2)`% of trades; its unconditional mean effective spread is USD `r sprintf("%.4f", adf$mean_effective_dollar)`, compared with USD `r sprintf("%.4f", nys$mean_effective_dollar)` for NYS and USD `r sprintf("%.4f", thm$mean_effective_dollar)` for THM. This is not evidence that one venue provides better execution: trade-size, time-of-day, order-flow, and execution-type composition differ. A controlled comparison would adjust for these factors.
+
+**Subsampling and model comparison.** Fixed-time estimates differ from full-frequency results because the procedure keeps only the first trade in each clock-time bin and weights bins equally; trade-index sampling instead follows event activity. The Roll estimate is close to the observed effective spread in this sample, but remains a price-covariance model with assumptions, not an observed spread.
+
+The separate quote stream matches trade-attached snapshots exactly, but the supplied data do not establish that it is NBBO or otherwise consolidated. Limitations include the one-stock/one-day scope, event dependence, source-order assumptions for equal timestamps, tick-test classification error, close-boundary sensitivity, venue/order-flow composition, and incomplete book depth. Results are descriptive, not causal or market-wide.
+
+```{r}
+knitr::kable(validation_checks, caption="Automated data and measure validation checks")
+```

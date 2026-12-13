@@ -16,10 +16,15 @@ m[, interval := cut(DT, breaks = breaks, right = FALSE,
 
 intraday <- m[, .(
   trade_count = .N,
+  valid_quoted_spread_count = sum(is.finite(quoted_spread)),
+  valid_effective_spread_count = sum(is.finite(effective_spread)),
+  valid_realized_spread_count = sum(is.finite(realized_spread)),
   mean_quoted_dollar = mean(quoted_spread, na.rm = TRUE),
+  mean_quoted_bps = mean(quoted_spread_bps, na.rm = TRUE),
   mean_effective_dollar = mean(effective_spread, na.rm = TRUE),
+  mean_effective_bps = mean(effective_spread_bps, na.rm = TRUE),
   mean_realized_dollar = mean(realized_spread, na.rm = TRUE),
   mean_trade_size = mean(SIZE, na.rm = TRUE),
-  mean_midpoint = mean(mid_snapshot, na.rm = TRUE)
+  mean_midpoint = mean(MIDQUOTE, na.rm = TRUE)
 ), by = interval][order(interval)]
 fwrite(intraday, "outputs/tables/intraday_liquidity.csv")
