@@ -11,6 +11,16 @@ subsampled <- fread("outputs/tables/subsampled_spreads.csv")
 
 theme_set(theme_minimal(base_size = 11))
 
+price_by_minute <- m[, .SD[.N], by = .(minute = floor_date(DT, "minute"))]
+p_price <- ggplot(price_by_minute, aes(x = minute, y = PRICE)) +
+  geom_line(color = "#1f4e79", linewidth = 0.6) +
+  scale_x_datetime(date_breaks = "1 hour", date_labels = "%H:%M",
+                   timezone = tz_et) +
+  labs(title = "JPM intraday transaction price", x = "Time (ET)",
+       y = "Last eligible trade price in minute (USD)",
+       caption = "Regular session; last trade in each nonempty minute")
+ggsave("outputs/figures/intraday_price.png", p_price, width = 10, height = 6, dpi = 200)
+
 p1 <- ggplot(exchange_liq, aes(x = reorder(EX, -trades), y = trades)) +
   geom_col(fill = "#1f4e79") +
   labs(title = "JPM trade count by exchange", x = "Exchange code", y = "Trade count",
@@ -19,9 +29,9 @@ ggsave("outputs/figures/exchange_trade_counts.png", p1, width = 10, height = 6, 
 
 p2 <- ggplot(exchange_liq, aes(x = reorder(EX, mean_effective_bps), y = mean_effective_bps)) +
   geom_col(fill = "#7aa6c2") +
-  labs(title = "Mean effective spread by exchange", x = "Exchange code",
+  labs(title = "Mean effective spread by trade exchange", x = "Trade exchange code",
        y = "Effective spread (basis points)",
-       caption = "Full-spread convention; embedded trade-row quote snapshots")
+       caption = "Grouped by trade code; feed quote may not be venue-specific")
 ggsave("outputs/figures/exchange_effective_spread.png", p2, width = 10, height = 6, dpi = 200)
 
 p3 <- ggplot(intraday, aes(x = interval, y = mean_effective_dollar, group = 1)) +

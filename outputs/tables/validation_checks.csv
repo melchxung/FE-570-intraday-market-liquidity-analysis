@@ -24,6 +24,7 @@ Five-minute estimates reconcile to their stated samples,primary -0.0216144061126
 "Primary five-minute ES, RS, and PI use the same observations",n 165821 ES 0.113113101259792 RS -0.0216144061126157 PI 0.134727507372408,TRUE
 Trade-size cost is labeled as a per-trade mean,mean_estimated_cost_per_trade,TRUE
 Trade-size and exchange tables report valid spread denominators,quoted and effective counts independently recomputed,TRUE
+Exchange primary five-minute spreads reconcile by trade code,primary observations 165821,TRUE
 Trade-size quartile tables report valid spread denominators,"valid effective spreads 45995, 45987, 45978, 45911",TRUE
 Pooled Roll uses sample covariance of adjacent eligible price changes,reported -0.00292471875948969 recalculated -0.00292471875948969,TRUE
 Roll table reports intraday groups and undefined exchange estimates,7 intraday groups; 7 nonnegative exchange covariances,TRUE

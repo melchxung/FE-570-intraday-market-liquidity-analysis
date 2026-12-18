@@ -18,6 +18,7 @@ exchange_counts <- fread("../outputs/tables/exchange_counts.csv")
 exchange_liq <- fread("../outputs/tables/exchange_liquidity.csv")
 intraday <- fread("../outputs/tables/intraday_liquidity.csv")
 size <- fread("../outputs/tables/trade_size_liquidity.csv")
+size_distribution <- fread("../outputs/tables/trade_size_distribution.csv")
 roll <- fread("../outputs/tables/roll_estimates.csv")
 horizon <- fread("../outputs/tables/realized_spread_by_horizon.csv")
 subsampled <- fread("../outputs/tables/subsampled_spreads.csv")
@@ -65,16 +66,46 @@ unclassified_pct <- 100 * classification[grepl("^unclassified", classification_m
 - Mean effective spread fell from USD `r sprintf("%.4f", first_hour$mean_effective_dollar)` in the opening hour to USD `r sprintf("%.4f", last_half_hour$mean_effective_dollar)` in the final half-hour.
 - The primary five-minute realized spread was USD `r sprintf("%.4f", primary_decomposition$mean_realized_spread_dollar)` per share.
 - The smallest trade-size quartile had a mean effective spread of USD `r sprintf("%.4f", q1_size$mean_effective_dollar)`, compared with USD `r sprintf("%.4f", q2_size$mean_effective_dollar)`, `r sprintf("%.4f", q3_size$mean_effective_dollar)`, and `r sprintf("%.4f", q4_size$mean_effective_dollar)` in the other quartiles.
+- **Exchange comparisons group trades by execution code using shared feed quotes. They are not verified venue-specific spreads and cannot establish which exchange provides better liquidity.**
 
 # 1. The microstructure dataset
 
-The supplied CSV is a raw event export for JPM on October 15, 2025. It contains separate Trade, Quote, Market-Condition, and Correction events, not a pre-matched TAQ object. The source contains `r sum(event_counts$N)` rows: `r event_counts[Type=="Trade",N]` trades, `r event_counts[Type=="Quote",N]` quotes, `r event_counts[Type=="Mkt. Condition",N]` market-condition records, and `r event_counts[Type=="Correction",N]` corrections. Timestamp strings run from `r timestamp_summary$first` through `r timestamp_summary$last` Eastern Time.
-
-The primary sample uses regular-session trades from 09:30:00 inclusive to 16:00:00 exclusive. `r nrow(clean$matched)` trades remain eligible. Exclusions and diagnostics are recorded in `exclusion_log.csv`.
+The supplied CSV is a raw event export for JPM on October 15, 2025, not a pre-matched TAQ object. Timestamp strings run from `r timestamp_summary$first` through `r timestamp_summary$last` Eastern Time, including extended hours. No vendor or quote-coverage designation is supplied.
 
 ```{r}
-knitr::kable(exchange_counts, digits=2, caption="Trade count and percentage by exchange")
+dataset_description <- data.table(
+  Category = c("Security", "Observation date", "Frequency", "Total observations",
+               "Trade events", "Quote events", "Market-condition events", "Corrections",
+               "Regular session", "Transaction price", "Trade size", "Trade exchange",
+               "Timestamp", "Quote fields"),
+  Description = c("JPMorgan Chase & Co. (JPM)", "October 15, 2025", "Event-level",
+    format(sum(event_counts$N), big.mark=","),
+    format(event_counts[Type == "Trade", N], big.mark=","),
+    format(event_counts[Type == "Quote", N], big.mark=","),
+    as.character(event_counts[Type == "Mkt. Condition", N]),
+    as.character(event_counts[Type == "Correction", N]),
+    "09:30:00 inclusive to 16:00:00 exclusive, ET",
+    "Raw Price; cleaned PRICE, in USD", "Raw Volume; cleaned SIZE, in shares",
+    "Raw Ex/Cntrb.ID; cleaned EX", "Raw Date-Time, with offset and fractional seconds",
+    "Bid and ask prices, sizes, and side identifiers")
+)
+knitr::kable(dataset_description, caption="Dataset description and key fields")
+```
+
+Trade events record transactions, including execution price, share volume, timestamp, and exchange code when supplied. Quote events record bid and ask prices, associated sizes, timestamps, and bid-side and ask-side identifiers.
+
+The primary sample uses regular-session trades from 09:30:00 inclusive to 16:00:00 exclusive, with positive finite price and size and a nonmissing exchange code. `r nrow(clean$matched)` trades remain eligible, totaling `r format(sum(clean$matched$SIZE), big.mark=",")` shares. The transaction-price range is USD `r sprintf("%.2f", min(clean$matched$PRICE))`–`r sprintf("%.2f", max(clean$matched$PRICE))`, with mean USD `r sprintf("%.4f", mean(clean$matched$PRICE))` and median USD `r sprintf("%.2f", median(clean$matched$PRICE))`. Exclusions and diagnostics are recorded in `exclusion_log.csv`.
+
+```{r}
 knitr::kable(exclusions, caption="Trade dispositions, field audit, and quote diagnostics")
+knitr::kable(exchange_counts, digits=2, caption="Eligible trade count and percentage by exchange code")
+knitr::kable(size_distribution, digits=2, caption="Distribution of eligible trade sizes in shares")
+```
+
+Percentiles are calculated using interpolated sample quantiles.
+
+```{r, out.width="80%", fig.cap="Last eligible transaction price in each nonempty minute of the regular session (ET)"}
+knitr::include_graphics("../outputs/figures/intraday_price.png")
 ```
 
 The raw Trade rows reconcile as `r exclusion_value("pre_regular_session")` pre-session + `r exclusion_value("invalid_required_trade_fields_during_session")` with invalid required fields + `r exclusion_value("eligible_regular_session_trade")` eligible regular-session trades + `r exclusion_value("after_regular_session_or_at_16_00")` at/after 16:00 = `r sum(event_counts[Type=="Trade",N])`. The four invalid-field rows have missing/invalid price, volume, and exchange simultaneously; the three field-level counts are overlapping diagnostics, not additive exclusions. The 153 crossed-quote states and zero missing-prior-quote states are quote diagnostics within the eligible sample, not additional raw-trade exclusions.
@@ -84,6 +115,8 @@ The raw Trade rows reconcile as `r exclusion_value("pre_regular_session")` pre-s
 The raw event stream is already time ordered. `source_seq` preserves its original row order and is used to resolve ties when a quote and trade have the same timestamp. For each trade, matching selects the latest complete two-sided Quote event strictly before that trade in source order. Crossed and non-finite two-sided states are retained during selection so their trades are marked invalid; matching does not silently fall back to an older, apparently valid quote. Valid bid and ask prices must be finite, positive, and non-crossed, with a finite midpoint. Future-quote matching uses only valid states. Locked quotes are retained and separately flagged.
 
 An explicit as-of procedure is used instead of timestamp-only matching defaults so that the source event order remains visible and testable. The exact raw timestamp strings are retained; fractional seconds are also represented numerically for horizon calculations. The matched quote agrees exactly with the trade-attached bid and ask snapshot for `r quote_validation[metric=="exact_bid_ask_snapshot_agreement", value]` of `r quote_validation[metric=="trade_snapshots_comparable", value]` comparable trades (`r round(quote_validation[metric=="snapshot_agreement_percent", value], 4)`%). This supports using the separate Quote stream as the feed-provided prevailing two-sided quote state. The supplied fields do not identify the quote stream as NBBO or establish consolidated national-market coverage; the Buyer ID and Seller ID fields alone do not establish that status. Exact snapshot agreement validates the match to the feed's own snapshot, not an NBBO designation. The quote-to-trade age has median `r round(quote_age$median_seconds, 4)` seconds and 99th percentile `r round(quote_age$p99_seconds, 4)` seconds. `r quote_validation[metric=="trade_and_prior_quote_with_identical_raw_timestamp", value]` matches share the exact raw timestamp; their source row order resolves whether the quote preceded the trade. Detailed match diagnostics are in `quote_match_validation.csv` and `prevailing_quote_age.csv`.
+
+**Important limitation: shared quotes are not venue quotes.** All 89,815 Quote rows lack an exchange code in `Ex/Cntrb.ID`; of the 89,812 rows with both side identifiers present, 67,068 have different bid and ask identifiers. Their semantics and venue-update coverage are not established by the supplied file, so these identifiers do not reliably reconstruct a complete two-sided venue quote stream. Venue-specific spreads cannot be calculated from the supplied quote data. Exchange-grouped results below use each trade's execution code with the shared feed quote, and are not verified exchange-specific spreads. Truly venue-specific quoted, effective, and realized spreads require timestamped venue-identified bid and ask updates and appropriate within-venue matching.
 
 ```{r}
 knitr::kable(quote_validation, digits=4, caption="Trade-to-quote matching validation")
@@ -112,7 +145,10 @@ Of all eligible trades, `r sprintf("%.2f", quote_rule_pct)`% are classified by t
 
 ```{r}
 knitr::kable(overall, digits=c(0,0,4,4,4,4,4,4), caption="Overall liquidity summary")
-knitr::kable(exchange_liq, digits=4, caption="Liquidity statistics by exchange")
+knitr::kable(exchange_liq[, .(EX, trades, valid_effective_spreads,
+  mean_quoted_dollar, mean_effective_dollar, primary_5min_observations,
+  primary_5min_realized_dollar)], digits=4,
+  caption="Spread measures by trade execution exchange using shared quotes; realized spread uses the primary pre-close sample")
 ```
 
 ```{r, out.width="80%", fig.cap="Trade count by exchange"}
@@ -125,13 +161,15 @@ The chart uses the exchange identifiers exactly as supplied. ADF has the largest
 
 The primary five-minute realized-spread sample uses trades executed strictly before 15:55 ET and requires the selected future quote to be strictly before 16:00 ET. The strict trade cutoff places each five-minute target before the regular-session close; trades without a classifiable direction or a qualifying future midpoint are not included. The all-available estimate for the full regular-session trade sample, including post-close future quotes, is retained as a sensitivity. A full-session trade sample restricted only to before-close future quotes is also shown for comparison; it can selectively lose late-day observations and is not the primary estimate. Target times use the preserved fractional-second event time; at each horizon the selected midpoint is the first valid separate-quote event at or after the target. Effective and realized spread use the same direction and full-spread convention, and price impact is effective spread minus realized spread.
 
+The overall mean effective spread of USD `r sprintf("%.4f", overall_value("effective_spread_dollars"))` uses `r overall[measure == "effective_spread_dollars", n]` valid regular-session trades, whereas the primary decomposition's USD `r sprintf("%.4f", primary_decomposition$mean_effective_spread_dollar)` uses only its `r primary_decomposition$n_same_sample_observations` observations. In this dataset, the difference is the 18,050 valid trades at or after 15:55 excluded by the primary cutoff; their mean effective spread is USD 0.0356. The averages differ because of sample selection, not a change in formula.
+
 ```{r}
 knitr::kable(horizon, digits=4, caption="Realized spread by post-trade horizon")
 knitr::kable(primary_decomposition, digits=5, caption="Primary five-minute ES, RS, and PI on the same observations")
 knitr::kable(primary_sample_audit, caption="Audit of the 15:55 cutoff and primary-sample eligibility")
 ```
 
-The strict pre-cutoff sample contains `r five_minute_value("n_trade_exec_before_15_55")` eligible trades. The timestamp audit finds `r primary_audit_value("trades_exactly_at_15_55_cutoff")` trades exactly at 15:55:00, so the `r five_minute_value("n_trade_exec_before_15_55") - five_minute_value("n_primary_5min_observations")`-trade difference between the pre-cutoff candidate set and the primary sample is not attributable to trades exactly on the boundary. The audit attributes `r primary_audit_value("unclassified_crossed_quote")` observations to crossed prevailing quotes; it also separately reports other unclassified methods, missing future midpoints, and future quotes at or after 16:00. In this dataset the crossed-quote count accounts for the full difference. Effective spread (ES), realized spread (RS), and price impact (PI) in the table are calculated on the same `r five_minute_value("n_primary_5min_observations")` observations, so their means satisfy ES = RS + PI. The primary RS mean is USD `r sprintf("%.4f", primary_decomposition$mean_realized_spread_dollar)` per share. For context, the full-session all-available estimate is USD `r sprintf("%.4f", five_minute_value("mean_rs_dollar"))`; the difference (all-available minus primary) is USD `r sprintf("%.4f", five_minute_value("difference_all_available_minus_primary"))`. Across the all-available five-minute sample, the selected midpoint occurs after a mean of `r round(five_minute_value("mean_actual_elapsed_seconds"), 3)` seconds (median `r round(five_minute_value("median_actual_elapsed_seconds"), 3)` seconds); the 99th percentile delay beyond the target is `r round(five_minute_value("p99_delay_past_target_seconds"), 3)` seconds. `r five_minute_value("n_future_quotes_after_close")` observations use post-close quotes in this sensitivity.
+The strict pre-cutoff candidate set contains `r five_minute_value("n_trade_exec_before_15_55")` eligible trades before filtering for direction or future-quote availability; all have valid future quotes before 16:00. Of these candidates, `r primary_audit_value("unclassified_crossed_quote")` have crossed prevailing quotes and are unclassified; they are a subset of the 153 crossed-quote trades in the full regular-session sample. Excluding them leaves `r five_minute_value("n_primary_5min_observations")` observations. The timestamp audit finds `r primary_audit_value("trades_exactly_at_15_55_cutoff")` trades exactly at the cutoff. Effective spread (ES), realized spread (RS), and price impact (PI) in the table use the same primary observations, so their means satisfy ES = RS + PI. The primary RS mean is USD `r sprintf("%.4f", primary_decomposition$mean_realized_spread_dollar)` per share. For context, the full-session all-available estimate is USD `r sprintf("%.4f", five_minute_value("mean_rs_dollar"))`; the difference (all-available minus primary) is USD `r sprintf("%.4f", five_minute_value("difference_all_available_minus_primary"))`. Across the all-available five-minute sample, the selected midpoint occurs after a mean of `r round(five_minute_value("mean_actual_elapsed_seconds"), 3)` seconds (median `r round(five_minute_value("median_actual_elapsed_seconds"), 3)` seconds); the 99th percentile delay beyond the target is `r round(five_minute_value("p99_delay_past_target_seconds"), 3)` seconds. `r five_minute_value("n_future_quotes_after_close")` observations use post-close quotes in this sensitivity.
 
 ```{r, out.width="80%", fig.cap="Realized spread across horizons"}
 knitr::include_graphics("../outputs/figures/realized_spread_by_horizon.png")
@@ -169,9 +207,9 @@ The mean effective spread is widest in the first hour (USD `r sprintf("%.4f", fi
 
 # 7. Exchange and trade-size comparisons
 
-Exchange codes are retained exactly as supplied; no verified mapping to exchange names is available. Exchange figures are unconditional venue-level averages and are not adjusted for trade size, time of day, or order-flow composition.
+Exchange codes are retained exactly as supplied; no verified mapping to exchange names is available. Exchange figures are unconditional trade-code averages using shared feed quotes for both prevailing and future midpoints, not verified venue-specific spreads. They cannot establish which exchange provides better liquidity and are not adjusted for trade size, time of day, or order-flow composition.
 
-```{r, out.width="80%", fig.cap="Effective spread by exchange"}
+```{r, out.width="80%", fig.cap="Effective spread by trade execution exchange using shared quotes"}
 knitr::include_graphics("../outputs/figures/exchange_effective_spread.png")
 ```
 

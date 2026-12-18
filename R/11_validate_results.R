@@ -272,6 +272,25 @@ record_check(
     all(exchange_valid_comparison$valid_effective_spreads ==
           exchange_valid_comparison$effective_count)
 )
+exchange_table <- fread("outputs/tables/exchange_liquidity.csv")
+primary_exchange_expected <- m[
+  event_time_num < as.numeric(regular_close) - 300 &
+    is.finite(realized_spread) & is.finite(effective_spread) &
+    !future_quote_after_close,
+  .(n = .N, es = mean(effective_spread), rs = mean(realized_spread),
+    pi = mean(price_impact)), by = EX
+]
+primary_exchange_check <- merge(exchange_table, primary_exchange_expected, by = "EX")
+record_check(
+  "Exchange primary five-minute spreads reconcile by trade code",
+  paste("primary observations", sum(exchange_table$primary_5min_observations)),
+  nrow(primary_exchange_check) == nrow(primary_exchange_expected) &&
+    sum(exchange_table$primary_5min_observations) == sum(primary_valid) &&
+    all(primary_exchange_check$primary_5min_observations == primary_exchange_check$n) &&
+    all(abs(primary_exchange_check$primary_5min_effective_dollar - primary_exchange_check$es) < 1e-10) &&
+    all(abs(primary_exchange_check$primary_5min_realized_dollar - primary_exchange_check$rs) < 1e-10) &&
+    all(abs(primary_exchange_check$primary_5min_price_impact - primary_exchange_check$pi) < 1e-10)
+)
 size_order <- order(m$SIZE, m$source_seq)
 quartile <- integer(nrow(m))
 quartile[size_order] <- pmin(4L, ceiling(seq_len(nrow(m)) * 4 / nrow(m)))
